@@ -32,7 +32,12 @@ function applyTheme() {
   $("art").innerHTML = theme.map.art;
   $("labels").innerHTML = theme.map.labels
     .map((l) => `<text class="region" style="--c:var(--${esc(l.color)})" x="${+l.x}" y="${+l.y}">${esc(l.text)}</text>`).join("");
-  root.classList.remove("unthemed");
+  const reveal = () => root.classList.remove("unthemed");
+  if (!theme.skin) return reveal();
+  // Wait for the skin, so the page doesn't flash up half dressed.
+  const skin = Object.assign(document.createElement("link"), { rel: "stylesheet", href: theme.skin });
+  skin.onload = skin.onerror = reveal;
+  document.head.append(skin);
 }
 
 let data, agents, entries, byId, maxDay;

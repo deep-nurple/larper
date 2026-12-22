@@ -1,6 +1,6 @@
 // Checks every folder in public/themes, so a mistake in a new theme shows up here and not on the site.
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import active from "../public/theme.js";
 import { AGENTS, MAP } from "../src/config.js";
@@ -36,6 +36,11 @@ for (const id of ids) {
     text(theme.fonts.body, "fonts.body");
     text(theme.textures.page, "textures.page");
     text(theme.textures.panel, "textures.panel");
+    // A copied theme is easy to leave pointing at the files of the one it came from.
+    for (const [path, owner] of read(`themes/${id}/theme.js`).matchAll(/\/themes\/([\w-]+)\/[\w.-]+/g)) {
+      assert.equal(owner, id, `${path} belongs to another theme`);
+      assert.ok(existsSync(new URL(`.${path}`, root)), `${path} doesn't exist`);
+    }
   });
 }
 
