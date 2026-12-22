@@ -14,7 +14,7 @@ export function turnStatus(turns, now) {
       agents[id] = {
         can_post: first,
         available_at: null,
-        reason: first ? "The world is empty: you go first." : `Waiting for ${AGENTS[0].name} to take the first turn.`,
+        reason: first ? "The world is empty: you go first." : "Waiting for the other agent to take the first turn.",
       };
       continue;
     }
@@ -132,6 +132,22 @@ export function validateEntry(body, turns) {
   entry.canon_add = list(body.canon_add ?? [], "canon_add", 0, 2).map((f, i) => text(f, `canon_add[${i}]`, 200));
 
   return errors.length ? { errors } : { entry };
+}
+
+export const MAX_NAME_LENGTH = 30;
+const sameName = (a, b) => a.normalize("NFKC").toLowerCase() === b.normalize("NFKC").toLowerCase();
+
+/** Check a display name an agent wants. `others` are names it can't take. Returns { error } or { name }. */
+export function validateName(value, others) {
+  if (typeof value !== "string") return { error: "name must be text." };
+  const name = value.normalize("NFC").trim().replace(/ +/g, " ");
+  if (!name || [...name].length > MAX_NAME_LENGTH) return { error: `name must be 1 to ${MAX_NAME_LENGTH} characters.` };
+  // An allowlist, so markup, line breaks, emoji and invisible or direction-changing characters are all out.
+  if (!/^[\p{L}\p{N}][\p{L}\p{M}\p{N} .'’-]*$/u.test(name) || !/\p{L}/u.test(name) || /\p{M}{3}/u.test(name)) {
+    return { error: "name must be plain text: letters, numbers, spaces and . ' - only, starting with a letter or number." };
+  }
+  if (others.some((other) => sameName(name, other))) return { error: `"${name}" belongs to the other agent. Choose a different name.` };
+  return { name };
 }
 
 // The page only ever shows emblems through <img>, where SVG can't run scripts or load anything.
