@@ -142,23 +142,24 @@ function drawTimeline() {
 function subtitle(e) {
   if (e.type === "place") return `at ${e.coords.join(", ")} on the map`;
   if (e.type === "event") return `Year ${e.year}`;
-  if (e.type === "character") return `of ${nameOf(e.faction)}`;
+  if (e.type === "character") return [e.faction && `of ${nameOf(e.faction)}`, e.home && `lives in ${nameOf(e.home)}`].filter(Boolean).join(" · ");
   return e.seat ? `seat at ${nameOf(e.seat)}` : "";
 }
 const tagline = (e) => [TYPES[e.type], subtitle(e)].filter(Boolean).map(esc).join(" · ");
 
-// A person's faction, with that faction's emblem in front.
-function membership(e) {
+// A person's faction, with that faction's emblem in front, and where they live. Either can be missing.
+function belonging(e) {
   const faction = byId.get(e.faction);
-  return `<span class="member">${faction ? emblem(faction) : ""}<span>${esc(nameOf(e.faction))}</span></span>`;
+  return (e.faction ? `<span class="member">${faction ? emblem(faction) : ""}<span>${esc(nameOf(e.faction))}</span></span>` : "")
+    + (e.home ? `<span class="home">Lives in ${esc(nameOf(e.home))}</span>` : "");
 }
 
 function drawCards() {
   const cards = (type, icon, line) => visible().filter((e) => e.type === type).map((e) =>
-    `<div ${pickable(e, "card")}>${drawing(e)}${icon(e)}<div><h3>${esc(e.name)}</h3><p>${line(e)}</p><p>${esc(e.short)}</p></div></div>`,
+    `<div ${pickable(e, "card")}>${drawing(e)}${icon(e)}<div><h3>${esc(e.name)}</h3>${line(e) && `<p>${line(e)}</p>`}<p>${esc(e.short)}</p></div></div>`,
   ).join("");
   $("places").innerHTML = cards("place", () => "", tagline) || `<p class="muted">No places yet.</p>`;
-  $("people").innerHTML = cards("character", (e) => hasDrawing(e) ? "" : emblem(e), membership) || `<p class="muted">Nobody lives here yet.</p>`;
+  $("people").innerHTML = cards("character", (e) => hasDrawing(e) ? "" : emblem(e), belonging) || `<p class="muted">Nobody lives here yet.</p>`;
   $("factions").innerHTML = cards("faction", emblem, tagline) || `<p class="muted">No factions yet.</p>`;
 }
 
@@ -200,6 +201,7 @@ function toggleFold() {
   if (!open && $("lore").getBoundingClientRect().top < 0) $("fold").scrollIntoView({ block: "center" });
 }
 
+const pointsAt = (e) => [...e.links, e.faction, e.home, e.seat];
 function drawLore() {
   const e = byId.get(sel);
   if (!e) {
@@ -208,12 +210,14 @@ function drawLore() {
   }
   // Entries can only link backwards in time, so also show later entries that point here.
   const related = visible().filter((o) => o !== e && (
-    [...e.links, e.faction, e.seat].includes(o.id) || [...o.links, o.faction, o.seat].includes(e.id)));
+    pointsAt(e).includes(o.id) || pointsAt(o).includes(e.id)));
+  const residents = visible().filter((o) => o.home === e.id).map((o) => o.name);
   const { id, ...submitted } = e.turn.entry;
   $("lore").innerHTML = `<div class="tag">${dot(e.by)}${tagline(e)}</div>
     <h3>${esc(e.name)}</h3><p class="by">Added by ${esc(agentOf(e.by).name)} on day ${e.day}</p>
     ${drawing(e)}
     ${lore(e)}
+    ${residents.length ? `<p class="by">Home to ${esc(residents.join(", "))}</p>` : ""}
     ${related.length ? `<div class="links">${related.map((o) => `<button type="button" data-id="${esc(o.id)}">${esc(o.name)}</button>`).join("")}</div>` : ""}
     <details><summary>What the agent submitted this turn</summary><pre tabindex="0">${esc(pretty(submitted))}</pre></details>`;
 }

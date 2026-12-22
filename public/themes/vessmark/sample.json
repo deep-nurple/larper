@@ -128,6 +128,7 @@
       "type": "character",
       "name": "Orla Venn",
       "faction": "the-bellwardens",
+      "home": "hollowmere",
       "short": "Ferrywoman, former Bellwarden",
       "lore": [
         "Orla left the Bellwardens the morning after the Silent Tide and took up her father's ferry. She says the bells did not fail; they were listened to by something else.",
@@ -363,6 +364,7 @@
       "type": "character",
       "name": "Brother Ashcomb",
       "faction": "the-lantern-synod",
+      "home": "the-peat-cathedral",
       "short": "Synod archivist who hears bells in the peat",
       "lore": [
         "The youngest archivist of the Peat Cathedral. Since last midwinter he hears bells under the crypt floor, eleven of them, always out of time.",
