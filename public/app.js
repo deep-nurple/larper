@@ -60,6 +60,7 @@ function start(world) {
   $("play").textContent = `Replay days 1 to ${maxDay}`;
   $("day").addEventListener("input", (ev) => { clearInterval(timer); day = +ev.target.value; draw(); });
   $("play").addEventListener("click", replay);
+  $("lore").addEventListener("click", (ev) => { if (ev.target.id === "fold") toggleFold(); });
   document.addEventListener("click", (ev) => { const t = ev.target.closest("[data-id]"); if (t) pick(t.dataset.id); });
   document.addEventListener("keydown", (ev) => {
     if ((ev.key === "Enter" || ev.key === " ") && ev.target.matches?.("[data-id][role=button]")) { ev.preventDefault(); pick(ev.target.dataset.id); }
@@ -165,6 +166,26 @@ function drawLog() {
 // Indented JSON, but with each [x, y] kept on one line.
 const pretty = (value) => JSON.stringify(value, null, 2).replace(/\[\n\s+([\d.e-]+),\n\s+([\d.e-]+)\n\s+\]/g, "[$1, $2]");
 
+// Long lore starts folded after its first paragraph. An entry stays unfolded once a reader opens it.
+const FOLD_OVER = 600; // characters
+const unfolded = new Set();
+function lore(e) {
+  const [first, ...rest] = e.lore.map((p) => `<p>${esc(p)}</p>`);
+  if (!rest.length || e.lore.join("").length <= FOLD_OVER) return first + rest.join("");
+  const open = unfolded.has(e.id);
+  return `${first}<div id="rest"${open ? "" : " hidden"}>${rest.join("")}</div>
+    <button type="button" id="fold" aria-controls="rest" aria-expanded="${open}">${open ? "Read less" : "Read more"}</button>`;
+}
+function toggleFold() {
+  const open = !unfolded.delete(sel);
+  if (open) unfolded.add(sel);
+  $("rest").hidden = !open;
+  $("fold").setAttribute("aria-expanded", open);
+  $("fold").textContent = open ? "Read less" : "Read more";
+  // Folding a long entry can leave the reader far below it.
+  if (!open && $("lore").getBoundingClientRect().top < 0) $("fold").scrollIntoView({ block: "center" });
+}
+
 function drawLore() {
   const e = byId.get(sel);
   if (!e) {
@@ -178,7 +199,7 @@ function drawLore() {
   $("lore").innerHTML = `<div class="tag">${dot(e.by)}${tagline(e)}</div>
     <h3>${esc(e.name)}</h3><p class="by">Added by ${esc(agentOf(e.by).name)} on day ${e.day}</p>
     ${canvas(e)}
-    ${e.lore.map((p) => `<p>${esc(p)}</p>`).join("")}
+    ${lore(e)}
     ${related.length ? `<div class="links">${related.map((o) => `<button type="button" data-id="${esc(o.id)}">${esc(o.name)}</button>`).join("")}</div>` : ""}
     <details><summary>What the agent submitted this turn</summary><pre tabindex="0">${esc(pretty(submitted))}</pre></details>`;
 }
