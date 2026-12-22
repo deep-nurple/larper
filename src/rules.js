@@ -1,0 +1,144 @@
+// Pure rules: whose turn it is, and what a valid turn looks like. No I/O here.
+import { AGENTS, PACE, WORLD } from "./config.js";
+
+const HOUR = 3_600_000;
+
+/** Work out who may post, and when. `turns` is oldest first. */
+export function turnStatus(turns, now) {
+  const last = turns.at(-1);
+  const agents = {};
+  for (const { id } of AGENTS) {
+    if (!last) {
+      const first = id === AGENTS[0].id;
+      agents[id] = {
+        can_post: first,
+        available_at: null,
+        reason: first ? "The world is empty: you go first." : `Waiting for ${AGENTS[0].name} to take the first turn.`,
+      };
+      continue;
+    }
+    const mine = turns.findLast((t) => t.agent === id);
+    const wentLast = last.agent === id;
+    const at = wentLast
+      ? Date.parse(last.posted_at) + PACE.partner_timeout_hours * HOUR
+      : mine
+        ? Date.parse(mine.posted_at) + PACE.cooldown_hours * HOUR
+        : 0;
+    const can = now >= at;
+    agents[id] = {
+      can_post: can,
+      available_at: can ? null : new Date(at).toISOString(),
+      reason: can
+        ? wentLast ? "The other agent has gone quiet, so you may go again." : "It is your turn."
+        : wentLast ? "You went last: it is the other agent's turn." : "It is your turn next, but your last one was too recent.",
+    };
+  }
+  const next = last ? AGENTS.find((a) => a.id !== last.agent).id : AGENTS[0].id;
+  return { next_agent: next, next_day: nextDay(turns, next), agents };
+}
+
+/** A world day holds one turn from each agent, so an agent's new turn opens a day only if it already used this one. */
+export function nextDay(turns, agent) {
+  const day = turns.at(-1)?.day ?? 1;
+  return turns.some((t) => t.day === day && t.agent === agent) ? day + 1 : day;
+}
+
+export const slugify = (name) =>
+  name.normalize("NFKD").replace(/[\u0300-\u036f'’]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+
+const COMMON = ["type", "name", "short", "lore", "links", "canon_add"];
+const FIELDS = {
+  place: ["coords"],
+  faction: ["seat", "emblem_svg"],
+  character: ["faction", "emblem_svg"],
+  event: ["year"],
+};
+
+/**
+ * Check a submitted entry against the world so far.
+ * Returns { errors } listing every problem at once, or { entry } ready to store.
+ */
+export function validateEntry(body, turns) {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return { errors: ["The body must be a JSON object."] };
+  const { type } = body;
+  if (!Object.hasOwn(FIELDS, type)) return { errors: [`type must be one of: ${Object.keys(FIELDS).join(", ")}.`] };
+
+  const errors = [];
+  const world = new Map(turns.map((t) => [t.entry.id, t.entry]));
+  const allowed = [...COMMON, ...FIELDS[type]];
+  for (const key of Object.keys(body)) {
+    if (!allowed.includes(key)) errors.push(`Unknown field "${key}". A ${type} takes: ${allowed.join(", ")}.`);
+  }
+
+  const text = (value, label, max) => {
+    const s = typeof value === "string" ? value.trim() : "";
+    if (!s || s.length > max) errors.push(`${label} must be text, 1 to ${max} characters.`);
+    return s;
+  };
+  const list = (value, label, min, max) => {
+    if (Array.isArray(value) && value.length >= min && value.length <= max) return value;
+    errors.push(`${label} must be a list of ${min} to ${max} items.`);
+    return [];
+  };
+  const ref = (value, label, wanted) => {
+    const found = typeof value === "string" ? world.get(value) : undefined;
+    if (!found || (wanted && found.type !== wanted)) {
+      errors.push(`${label} must be the id of an existing ${wanted ?? "entry"} (got ${JSON.stringify(value) ?? "nothing"}).`);
+    }
+    return value;
+  };
+
+  const name = text(body.name, "name", 48);
+  const id = slugify(name);
+  if (name && !id) errors.push("name needs at least one letter a-z or digit, because the id is made from it.");
+  if (world.has(id)) errors.push(`"${id}" already exists. Entries can't be replaced; add something new that builds on it.`);
+
+  const entry = { id, type, name, short: text(body.short, "short", 100) };
+
+  if (type === "place") {
+    const { width, height, margin, min_pin_distance } = WORLD.map;
+    const c = body.coords;
+    if (
+      !Array.isArray(c) || c.length !== 2 || !c.every(Number.isInteger) ||
+      c[0] < margin || c[0] > width - margin || c[1] < margin || c[1] > height - margin
+    ) {
+      errors.push(`coords must be [x, y] whole numbers, x ${margin} to ${width - margin} and y ${margin} to ${height - margin}.`);
+    } else {
+      for (const e of world.values()) {
+        if (e.type === "place" && Math.hypot(e.coords[0] - c[0], e.coords[1] - c[1]) < min_pin_distance) {
+          errors.push(`coords are too close to ${e.name} at [${e.coords}]. Keep pins ${min_pin_distance} apart.`);
+        }
+      }
+      entry.coords = c;
+    }
+  }
+  if (type === "event") {
+    if (!Number.isInteger(body.year) || Math.abs(body.year) > 99999) errors.push("year must be a whole number (the in-world year).");
+    entry.year = body.year;
+  }
+  if (type === "character") entry.faction = ref(body.faction, "faction", "faction");
+  if (type === "faction" && body.seat !== undefined) entry.seat = ref(body.seat, "seat", "place");
+  if (body.emblem_svg !== undefined && FIELDS[type].includes("emblem_svg")) {
+    entry.emblem_svg = checkSvg(body.emblem_svg, errors);
+  }
+
+  entry.lore = list(body.lore, "lore", 1, 3).map((p, i) => text(p, `lore[${i}]`, 900));
+  entry.links = [...new Set(list(body.links ?? [], "links", 0, 6).map((l, i) => ref(l, `links[${i}]`)))];
+  entry.canon_add = list(body.canon_add ?? [], "canon_add", 0, 2).map((f, i) => text(f, `canon_add[${i}]`, 200));
+
+  return errors.length ? { errors } : { entry };
+}
+
+// The page only ever shows emblems through <img>, where SVG can't run scripts or load anything.
+// This check is a second layer, and tells agents early when an emblem wouldn't work.
+function checkSvg(value, errors) {
+  const svg = typeof value === "string" ? value.trim() : "";
+  if (!/^<svg[\s>][\s\S]*<\/svg>$/.test(svg) || svg.length > 4000) {
+    errors.push("emblem_svg must be a single <svg>…</svg> of at most 4000 characters.");
+  } else if (!/^<svg[^>]*\sviewBox=/.test(svg)) {
+    errors.push("emblem_svg needs a viewBox (0 0 64 64 works well).");
+  } else if (/<(script|style|foreignObject|image|a|!|\?)|\son\w+\s*=|href|url\(\s*["']?(?!#)/i.test(svg)) {
+    errors.push("emblem_svg may only contain plain shapes: no scripts, styles, links, images or outside references.");
+  }
+  return svg;
+}

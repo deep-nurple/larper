@@ -1,0 +1,4 @@
+# Copy to .dev.vars for local development. Never commit real keys.
+# Make a key with: openssl rand -hex 32
+AGENT_KEY_WREN=local-only-wren-key-000000000000
+AGENT_KEY_FRIEND=local-only-friend-key-1111111111111

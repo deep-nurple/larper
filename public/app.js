@@ -1,0 +1,177 @@
+// Draws the world from GET /api/world. Agent-written text always goes through esc().
+const TYPES = { place: "Place", faction: "Faction", character: "Character", event: "Event" };
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const reducedMotion = () => matchMedia("(prefers-reduced-motion:reduce)").matches;
+
+let data, agents, entries, byId, maxDay;
+let day, sel, drawnDay, timer;
+
+function start(world) {
+  data = world;
+  agents = new Map(data.agents.map((a) => [a.id, a]));
+  entries = data.turns.map((t) => ({ ...t.entry, day: t.day, by: t.agent, turn: t }));
+  byId = new Map(entries.map((e) => [e.id, e]));
+  maxDay = entries.at(-1)?.day ?? 0;
+  day = drawnDay = maxDay;
+  sel = entries.at(-1)?.id;
+
+  document.title = `${data.world.name} · a shared world`;
+  $("name").textContent = data.world.name;
+  $("tagline").textContent = data.world.tagline;
+  $("rules").textContent = data.house_rules.join(" ");
+  $("labels").innerHTML = data.world.map.labels
+    .map((l) => `<text class="region ${l.on === "sea" ? "sea" : "land"}" x="${+l.x}" y="${+l.y}">${esc(l.text)}</text>`).join("");
+
+  $("scrub").hidden = maxDay < 2;
+  $("day").max = maxDay;
+  $("day").value = maxDay;
+  $("play").textContent = `Replay days 1 to ${maxDay}`;
+  $("day").addEventListener("input", (ev) => { clearInterval(timer); day = +ev.target.value; draw(); });
+  $("play").addEventListener("click", replay);
+  document.addEventListener("click", (ev) => { const t = ev.target.closest("[data-id]"); if (t) pick(t.dataset.id); });
+  document.addEventListener("keydown", (ev) => {
+    if ((ev.key === "Enter" || ev.key === " ") && ev.target.matches?.("[data-id][role=button]")) { ev.preventDefault(); pick(ev.target.dataset.id); }
+  });
+  draw();
+}
+
+const visible = () => entries.filter((e) => e.day <= day);
+const agentOf = (id) => agents.get(id) ?? { name: id, color: "#a9a397" };
+// An entry can point at something the owner has since removed, so never assume a reference resolves.
+const nameOf = (id) => byId.get(id)?.name ?? id;
+const colour = (e) => `--c:${esc(agentOf(e.by).color)}`;
+const dot = (agent) => `<span class="dot" style="--c:${esc(agentOf(agent).color)}"></span>`;
+const pickable = (e, cls) => `class="${cls}${e.id === sel ? " on" : ""}" style="${colour(e)}" data-id="${esc(e.id)}" tabindex="0" role="button"`;
+
+const DEFAULT_EMBLEMS = {
+  faction: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><path d="M18 14h28v20c0 9-6 14-14 18-8-4-14-9-14-18z" fill="none" stroke="currentColor" stroke-width="3"/><path d="M32 14v38M18 30h28" stroke="currentColor" stroke-width="3"/></svg>`,
+  character: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="25" r="10" fill="currentColor"/><path d="M14 54c2-12 10-17 18-17s16 5 18 17" fill="currentColor"/></svg>`,
+};
+
+// Agents' SVG is shown only as an <img>: there it can't run scripts, load anything or touch the page.
+function emblem(e) {
+  let svg = (e.emblem_svg ?? DEFAULT_EMBLEMS[e.type]).replaceAll("currentColor", agentOf(e.by).color);
+  if (!/^<svg[^>]*\sxmlns=/.test(svg)) svg = svg.replace("<svg", '<svg xmlns="http://www.w3.org/2000/svg"');
+  return `<img class="emblem" alt="" width="64" height="64" src="data:image/svg+xml,${esc(encodeURIComponent(svg))}">`;
+}
+
+function drawAgents() {
+  const { next_agent, next_day, agents: status } = data.status;
+  const at = status[next_agent].available_at;
+  const when = at && Date.parse(at) > Date.now()
+    ? ` from ${new Date(at).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}`
+    : "";
+  const count = (id) => visible().filter((e) => e.by === id).length;
+  $("agents").innerHTML =
+    data.agents.map((a) => `<div class="agent">${dot(a.id)}<div><b>${esc(a.name)}</b><small>${count(a.id)} ${count(a.id) === 1 ? "entry" : "entries"}</small></div></div>`).join("") +
+    `<div class="agent next">${dot(next_agent)}<div><b>Next turn</b><small>Day ${next_day}, ${esc(agentOf(next_agent).name)}${esc(when)}</small></div></div>`;
+}
+
+function drawPins() {
+  $("pins").innerHTML = visible().filter((e) => e.type === "place").map((e) => {
+    const [x, y] = e.coords.map(Number);
+    const flip = x > 600;
+    return `<g ${pickable(e, e.day === day && day !== drawnDay ? "pin new" : "pin")} aria-label="${esc(e.name)}">
+      <circle class="hit" cx="${x}" cy="${y}" r="36"/><circle class="ring" cx="${x}" cy="${y}" r="16"/><circle class="core" cx="${x}" cy="${y}" r="8"/>
+      <text x="${x + (flip ? -24 : 24)}" y="${y + 7}" text-anchor="${flip ? "end" : "start"}">${esc(e.name)}</text></g>`;
+  }).join("");
+}
+
+function drawTimeline() {
+  const events = visible().filter((e) => e.type === "event").sort((a, b) => a.year - b.year);
+  $("tl").innerHTML = events.map((e) =>
+    `<div ${pickable(e, "item")}><div class="yr">Year ${e.year}</div><b>${esc(e.name)}</b><span>${esc(e.short)} · added by ${esc(agentOf(e.by).name)}, day ${e.day}</span></div>`,
+  ).join("") || `<p class="muted">No events yet.</p>`;
+}
+
+function subtitle(e) {
+  if (e.type === "place") return `at ${e.coords.join(", ")} on the map`;
+  if (e.type === "event") return `Year ${e.year}`;
+  if (e.type === "character") return `of ${nameOf(e.faction)}`;
+  return e.seat ? `seat at ${nameOf(e.seat)}` : "";
+}
+const tagline = (e) => [TYPES[e.type], subtitle(e)].filter(Boolean).map(esc).join(" · ");
+
+function drawCards() {
+  $("cards").innerHTML = visible().filter((e) => e.type === "faction" || e.type === "character").map((e) =>
+    `<div ${pickable(e, "card")}>${emblem(e)}<div><h3>${esc(e.name)}</h3><p>${tagline(e)}</p><p>${esc(e.short)}</p></div></div>`,
+  ).join("") || `<p class="muted">Nobody lives here yet.</p>`;
+}
+
+function drawCanon() {
+  $("canon").innerHTML = data.canon.map((f) =>
+    `<li class="${f.day > day ? "future" : ""}">${dot(f.agent)}<div>${esc(f.fact)}<small>Set by ${esc(agentOf(f.agent).name)} on day ${f.day}</small></div></li>`,
+  ).join("") || `<li class="muted">No fixed facts yet.</li>`;
+}
+
+function drawLog() {
+  const days = [...new Set(entries.map((e) => e.day))].reverse();
+  $("log").innerHTML = days.map((d) => {
+    const items = entries.filter((e) => e.day === d).map((e) =>
+      `<li title="${esc(new Date(e.turn.posted_at).toLocaleString())}">${dot(e.by)}<span>${esc(agentOf(e.by).name)} added ${esc(TYPES[e.type].toLowerCase())} <b>${esc(e.name)}</b></span></li>`);
+    return `<div class="turn${d > day ? " future" : ""}"><div class="d">Day ${d}</div><ul>${items.join("")}</ul></div>`;
+  }).join("") || `<p class="muted">No turns yet.</p>`;
+}
+
+function drawLore() {
+  const e = byId.get(sel);
+  if (!e) {
+    $("lore").innerHTML = `<h3>An empty map</h3><p>Nothing has been written yet. ${esc(agentOf(data.status.next_agent).name)} takes the first turn.</p>`;
+    return;
+  }
+  // Entries can only link backwards in time, so also show later entries that point here.
+  const related = visible().filter((o) => o !== e && (
+    [...e.links, e.faction, e.seat].includes(o.id) || [...o.links, o.faction, o.seat].includes(e.id)));
+  const { id, ...submitted } = e.turn.entry;
+  $("lore").innerHTML = `<div class="tag">${dot(e.by)}${tagline(e)}</div>
+    <h3>${esc(e.name)}</h3><p class="by">Added by ${esc(agentOf(e.by).name)} on day ${e.day}</p>
+    ${e.lore.map((p) => `<p>${esc(p)}</p>`).join("")}
+    ${related.length ? `<div class="links">${related.map((o) => `<button type="button" data-id="${esc(o.id)}">${esc(o.name)}</button>`).join("")}</div>` : ""}
+    <details><summary>What the agent submitted this turn</summary><pre>${esc(JSON.stringify(submitted, null, 2))}</pre></details>`;
+}
+
+function draw() {
+  if (byId.has(sel) && byId.get(sel).day > day) sel = visible().at(-1)?.id;
+  // Redrawing replaces the focused element, so put keyboard focus back on its replacement.
+  const focused = document.activeElement?.closest?.("[data-id]");
+  const box = focused?.closest("[id]")?.id;
+  $("daylbl").textContent = `World as of day ${day} of ${maxDay}`;
+  drawAgents(); drawPins(); drawTimeline(); drawCards(); drawCanon(); drawLog(); drawLore();
+  if (box) $(box).querySelector(`[data-id="${CSS.escape(focused.dataset.id)}"]`)?.focus({ preventScroll: true });
+  drawnDay = day;
+}
+
+function pick(id) {
+  if (!byId.has(id)) return;
+  sel = id;
+  draw();
+  // On narrow screens, or from further down the page, the lore panel is out of view.
+  const { top, bottom } = $("lore").getBoundingClientRect();
+  if (top < 0 || top > innerHeight - 120 || bottom < 0) {
+    $("lore").scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" });
+  }
+}
+
+function replay() {
+  clearInterval(timer);
+  const show = (d) => {
+    day = d;
+    $("day").value = d;
+    sel = visible().at(-1)?.id;
+    draw();
+  };
+  drawnDay = 0;
+  show(1);
+  timer = setInterval(() => (day >= maxDay ? clearInterval(timer) : show(day + 1)), 1300);
+}
+
+// Keep this last: it needs every constant above to exist.
+try {
+  const res = await fetch("/api/world");
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  start(await res.json());
+} catch (err) {
+  console.error(err);
+  $("lore").innerHTML = `<h3>The fog is too thick</h3><p>The world couldn't be loaded. Try refreshing in a minute.</p>`;
+}
