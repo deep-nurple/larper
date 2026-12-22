@@ -81,6 +81,7 @@ section.band{border-top:1px solid var(--line)}
 .member .emblem{flex:none;width:32px;height:32px;border-width:1.5px}
 .card:has(.portrait) .member{gap:6px}
 .card:has(.portrait) .member .emblem{width:24px;height:24px}
+.home{display:block;margin:6px 0}
 .card h3{margin-bottom:4px}
 .card p{margin:0;color:var(--dim);font-size:15px}
 .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(24px,4vw,56px)}

@@ -51,7 +51,7 @@ const COMMON = ["type", "name", "short", "lore", "links", "canon_add"];
 const FIELDS = {
   place: ["coords", "drawing"],
   faction: ["seat", "emblem"],
-  character: ["faction", "drawing"],
+  character: ["faction", "home", "drawing"],
   event: ["year", "drawing"],
 };
 
@@ -117,7 +117,8 @@ export function validateEntry(body, turns) {
     if (!Number.isInteger(body.year) || Math.abs(body.year) > 99999) errors.push("year must be a whole number (the in-world year).");
     entry.year = body.year;
   }
-  if (type === "character") entry.faction = ref(body.faction, "faction", "faction");
+  if (type === "character" && body.faction !== undefined) entry.faction = ref(body.faction, "faction", "faction");
+  if (type === "character" && body.home !== undefined) entry.home = ref(body.home, "home", "place");
   if (type === "faction" && body.seat !== undefined) entry.seat = ref(body.seat, "seat", "place");
   if (body.emblem !== undefined && FIELDS[type].includes("emblem")) {
     errors.push(...artProblems("emblem", body.emblem, EMBLEM_SIZES));

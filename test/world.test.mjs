@@ -99,6 +99,18 @@ test("bad turns are refused with every problem listed", async () => {
   assert.equal((await post("wren", "x".repeat(48_001))).status, 413);
 });
 
+test("a character can have a faction, a home, both or neither", async () => {
+  const person = (extra) => post("wren", { type: "character", name: "Orla", short: "o", lore: ["o"], ...extra }, { query: "?dry_run=1", hours: 24 });
+  assert.equal((await person({})).status, 200); // even in an empty world
+  await post("wren", place());
+  await post("friend", { type: "faction", name: "Wardens", short: "w", lore: ["w"] });
+  assert.equal((await person({ faction: "wardens" })).status, 200);
+  const both = await person({ faction: "wardens", home: "hollowmere" });
+  assert.deepEqual([both.status, both.turn.entry.faction, both.turn.entry.home], [200, "wardens", "hollowmere"]);
+  assert.match((await person({ home: "wardens" })).problems.join(), /home must be the id of an existing place/);
+  assert.match((await person({ faction: "hollowmere" })).problems.join(), /faction must be the id of an existing faction/);
+});
+
 test("existing entries can't be replaced or crowded", async () => {
   await post("wren", place());
   const r = await post("friend", place("hollow-mere", [433, 318]));
