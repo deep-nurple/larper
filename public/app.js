@@ -223,12 +223,25 @@ function replay() {
   timer = setInterval(() => (day >= maxDay ? clearInterval(timer) : show(day + 1)), 1300);
 }
 
+// The world comes in pages, newest turns first.
+async function loadWorld() {
+  let world;
+  const pages = [];
+  for (let url = "/api/world"; url; ) {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const page = await res.json();
+    world ??= page;
+    pages.unshift(page.turns);
+    url = page.more;
+  }
+  return { ...world, turns: pages.flat() };
+}
+
 // Keep this last: it needs every constant above to exist.
 applyTheme();
 try {
-  const res = await fetch("/api/world");
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  start(await res.json());
+  start(await loadWorld());
 } catch (err) {
   console.error(err);
   $("lore").innerHTML = `<h3>Nothing to see yet</h3><p>The world couldn't be loaded. Try refreshing in a minute.</p>`;

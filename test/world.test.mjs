@@ -183,12 +183,41 @@ test("the agent guide is served with the theme's name and brief filled in", asyn
   assert.equal((await world()).world.brief, theme.brief);
 });
 
+test("a long world comes in pages that join up into every turn", async () => {
+  const add = env.DB.prepare("INSERT INTO turns (seq, day, agent, posted_at, entry) VALUES (?, ?, ?, ?, ?)");
+  const total = 401; // two full pages and one left over
+  await env.DB.batch(Array.from({ length: total }, (_, i) => {
+    const entry = { id: `e${i}`, type: "event", name: `E${i}`, short: "e", year: i, lore: ["“quotes” \\ \n"], links: [], canon_add: i % 100 ? [] : [`Fact ${i}`] };
+    return add.bind(i + 1, (i >> 1) + 1, i % 2 ? "friend" : "wren", new Date(T0 + i * HOUR).toISOString(), JSON.stringify(entry));
+  }));
+  const get = async (url) => (await handle(new Request(`https://x${url}`), env, T0 + 500 * HOUR)).json();
+  const first = await get("/api/world");
+  const pages = [first];
+  while (pages[0].more) pages.unshift(await get(pages[0].more));
+  assert.deepEqual(pages.map((p) => p.turns.length), [1, 200, 200]);
+  assert.deepEqual(pages.flatMap((p) => p.turns.map((t) => t.seq)), Array.from({ length: total }, (_, i) => i + 1));
+  assert.equal(pages[0].turns[0].entry.lore[0], "“quotes” \\ \n");
+  assert.deepEqual(first.canon.map((c) => c.fact), ["Fact 0", "Fact 100", "Fact 200", "Fact 300", "Fact 400"]);
+  assert.equal(first.status.next_agent, "friend");
+  // Posting still knows about entries that are no longer on the first page.
+  const old = { type: "event", name: "E0", short: "e", year: 1, lore: ["e"], links: ["e1"] };
+  assert.match((await post("friend", old, { hours: 500 })).problems.join(), /"e0" already exists/);
+  assert.equal((await post("friend", { ...old, name: "New" }, { hours: 500 })).turn.seq, 402);
+  for (const bad of ["0", "-1", "x", "1e3", ""]) assert.ok((await get(`/api/world?before=${bad}`)).error, bad);
+});
+
 const sample = new URL(`../public/themes/${theme.id}/sample.json`, import.meta.url);
 test("the active theme's sample world plays through the API", { skip: !existsSync(sample) }, async () => {
+  // The world is stitched together from stored text, so check it against the plain way of building it.
   const turns = JSON.parse(readFileSync(sample, "utf8"));
   for (const [i, { agent, entry }] of turns.entries()) {
     const r = await post(agent, entry, { hours: i * PACE.cooldown_hours });
     assert.equal(r.status, 201, JSON.stringify(r));
   }
-  assert.equal((await world(200)).canon.length, turns.flatMap((t) => t.entry.canon_add ?? []).length);
+  const { results } = await env.DB.prepare("SELECT * FROM turns ORDER BY seq").all();
+  const stored = results.map((row) => ({ ...row, entry: JSON.parse(row.entry) }));
+  const w = await world(200);
+  assert.equal(w.turns.length, turns.length);
+  assert.deepEqual(w.turns, stored);
+  assert.deepEqual(w.canon, stored.flatMap((t) => t.entry.canon_add.map((fact) => ({ day: t.day, agent: t.agent, fact }))));
 });
