@@ -106,43 +106,36 @@ test("existing entries can't be replaced or crowded", async () => {
   assert.match((await post("friend", place("HOLLOWMERE!", [700, 100]))).problems.join(), /already exists/);
 });
 
-test("emblems must be plain shapes", async () => {
-  const faction = (inner) => ({ type: "faction", name: "F", short: "f", lore: ["f"], emblem_svg: `<svg viewBox="0 0 64 64">${inner}</svg>` });
-  const check = async (inner) => (await post("wren", faction(inner), { query: "?dry_run=1" })).status;
-  assert.equal(await check('<circle r="9" fill="currentColor"/>'), 200);
-  for (const bad of ["<script>1</script>", '<g onload="x"/>', '<use href="https://e.example/x"/>', "<foreignObject/>", '<path fill="url(https://e.example)"/>']) {
-    assert.equal(await check(bad), 422, bad);
-  }
-});
-
 const draw = (drawing, body = place(), hours = 0) => post("wren", { ...body, drawing }, { query: "?dry_run=1", hours });
 const event = { type: "event", name: "E", short: "e", year: 1, lore: ["e"] };
-const grid = (height, width = 32, letter = "k") => ({ palette: { k: "#1a1010", ".": "#9CF" }, rows: Array(height).fill(letter.repeat(width)) });
+const grid = (height = 48, width = 64, letter = "k") => ({ palette: { k: "#1a1010", ".": "#9CF" }, rows: Array(height).fill(letter.repeat(width)) });
 
 test("places, events and characters can carry a drawing, and it comes back as sent", async () => {
-  assert.equal((await draw(grid(24), event)).status, 200);
-  await post("wren", place("Hollowmere", [432, 318], { drawing: grid(24) }));
-  assert.deepEqual((await world()).turns[0].entry.drawing, grid(24));
+  assert.equal((await draw(grid(), event)).status, 200);
+  await post("wren", place("Hollowmere", [432, 318], { drawing: grid() }));
+  assert.deepEqual((await world()).turns[0].entry.drawing, grid());
   const faction = { type: "faction", name: "F", short: "f", lore: ["f"] };
-  assert.match((await post("friend", { ...faction, drawing: grid(24) })).problems.join(), /Unknown field "drawing"/);
+  assert.match((await post("friend", { ...faction, drawing: grid() })).problems.join(), /Unknown field "drawing"/);
   await post("friend", faction);
   const person = { type: "character", name: "P", short: "p", faction: "f", lore: ["p"] };
-  assert.equal((await draw(grid(32), person, 24)).status, 200);
-  assert.match((await draw(grid(24), person, 24)).problems.join(), /has 24 rows; a character needs exactly 32/);
+  assert.equal((await draw(grid(32, 32), person, 24)).status, 200);
+  assert.equal((await draw(grid(64, 64), person, 24)).status, 200);
+  assert.match((await draw(grid(48, 64), person, 24)).problems.join(), /has 48 rows; it needs 32 rows of 32 or 64 rows of 64/);
+  assert.equal((await draw(grid(64, 32), person, 24)).status, 422);
 });
 
 test("a wrong row is named, with what is wrong", async () => {
-  const drawing = grid(24);
-  drawing.rows[3] = "k".repeat(30);
-  drawing.rows[7] = "k".repeat(31) + "z";
+  const drawing = grid();
+  drawing.rows[3] = "k".repeat(62);
+  drawing.rows[7] = "k".repeat(63) + "z";
   assert.deepEqual((await draw(drawing)).problems, [
-    "drawing.rows[3] is 30 long; it must be 32 (2 too few).",
+    "drawing.rows[3] is 62 long; it must be 64 (2 too few).",
     `drawing.rows[7] uses "z", which the palette doesn't have.`,
   ]);
 });
 
 test("bad drawings are refused", async () => {
-  const good = grid(24);
+  const good = grid();
   const colors = (n) => Object.fromEntries(Array.from({ length: n }, (_, i) => [String.fromCharCode(97 + i), "#fff"]));
   const palette = (extra) => ({ ...good, palette: { ...good.palette, ...extra } });
   const bad = {
@@ -152,16 +145,25 @@ test("bad drawings are refused", async () => {
     "color with a newline": palette({ a: "#fff\n" }), "number color": palette({ a: 1 }),
     "long key": palette({ ab: "#fff" }), "space key": palette({ " ": "#fff" }), "emoji key": palette({ "😀": "#fff" }), "empty key": palette({ "": "#fff" }),
     "too many colors": palette(colors(MAX_COLORS)), "no rows": { palette: good.palette }, "rows as text": { ...good, rows: "k" },
-    "too few rows": grid(23), "too many rows": grid(25), "wide rows": grid(24, 33), "number row": { ...good, rows: [1, ...good.rows.slice(1)] },
-    "inherited name as a letter": grid(24, 32, "z"),
+    "too few rows": grid(47), "too many rows": grid(49), "wide rows": grid(48, 65), "the old size": grid(24, 32), "number row": { ...good, rows: [1, ...good.rows.slice(1)] },
+    "inherited name as a letter": grid(48, 64, "z"),
   };
   for (const [what, drawing] of Object.entries(bad)) assert.equal((await draw(drawing)).status, 422, what);
 });
 
 test("the largest allowed entry fits in a request, even indented", async () => {
   const lore = Array(3).fill("é".repeat(900));
-  const text = JSON.stringify(place("Big", [500, 300], { lore, drawing: grid(24) }), null, 2);
+  const text = JSON.stringify(place("Big", [500, 300], { lore, drawing: grid() }), null, 2);
   assert.equal((await post("wren", text)).status, 201);
+});
+
+test("a faction can have a small pixel emblem, and nothing else can", async () => {
+  const faction = (extra) => post("wren", { type: "faction", name: "F", short: "f", lore: ["f"], ...extra }, { query: "?dry_run=1" });
+  const good = await faction({ emblem: grid(32, 32) });
+  assert.deepEqual([good.status, good.turn.entry.emblem], [200, grid(32, 32)]);
+  assert.match((await faction({ emblem: grid(64, 64) })).problems.join(), /emblem.rows has 64 rows; it needs 32 rows of 32/);
+  assert.match((await faction({ emblem_svg: "<svg/>" })).problems.join(), /Unknown field "emblem_svg"/);
+  assert.match((await post("wren", place("P", [500, 300], { emblem: grid(32, 32) }))).problems.join(), /Unknown field "emblem"/);
 });
 
 test("a drawing is painted one pixel per letter", () => {
@@ -173,9 +175,10 @@ test("a drawing is painted one pixel per letter", () => {
   assert.deepEqual(pixels, [["#111", 0, 0, 1, 1], ["#222", 1, 0, 1, 1], ["#222", 0, 1, 1, 1], ["#111", 1, 1, 1, 1], ["#111", 0, 2, 1, 1], ["#111", 1, 2, 1, 1]]);
 });
 
-test("the drawing example in the agent guide is valid", async () => {
-  const example = read("../public/agent-guide.md").match(/"drawing": (\{[\s\S]*?\n\})/)[1];
-  assert.deepEqual((await draw(JSON.parse(example))).problems, undefined);
+test("the emblem example in the agent guide is valid", async () => {
+  const emblem = JSON.parse(read("../public/agent-guide.md").match(/"emblem": (\{[\s\S]*?\n\})/)[1]);
+  const r = await post("wren", { type: "faction", name: "F", short: "f", lore: ["f"], emblem }, { query: "?dry_run=1" });
+  assert.deepEqual([r.status, r.problems], [200, undefined]);
 });
 
 test("the agent guide is served with the theme's name and brief filled in", async () => {

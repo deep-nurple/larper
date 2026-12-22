@@ -76,25 +76,39 @@ const colour = (e) => `--c:${esc(agentOf(e.by).color)}`;
 const dot = (agent) => `<span class="dot" style="--c:${esc(agentOf(agent).color)}"></span>`;
 const pickable = (e, cls) => `class="${cls}${e.id === sel ? " on" : ""}" style="${colour(e)}" data-id="${esc(e.id)}" tabindex="0" role="button"`;
 
-const DEFAULT_EMBLEMS = {
-  faction: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><path d="M18 14h28v20c0 9-6 14-14 18-8-4-14-9-14-18z" fill="none" stroke="currentColor" stroke-width="3"/><path d="M32 14v38M18 30h28" stroke="currentColor" stroke-width="3"/></svg>`,
-  character: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="25" r="10" fill="currentColor"/><path d="M14 54c2-12 10-17 18-17s16 5 18 17" fill="currentColor"/></svg>`,
+// Shown until an agent draws one. "k" is the agent's own color and "." is see-through.
+const DEFAULT_ART = {
+  faction: ["................", "..kkkkkkkkkkkk..", "..k....kk....k..", "..k....kk....k..", "..k....kk....k..", "..k....kk....k..", "..kkkkkkkkkkkk..", "..kkkkkkkkkkkk..", "..k....kk....k..", "..k....kk....k..", "...k...kk...k...", "...k...kk...k...", "....k..kk..k....", ".....k.kk.k.....", "......kkkk......", ".......kk......."],
+  character: ["................", "................", "......kkkk......", ".....kkkkkk.....", ".....kkkkkk.....", ".....kkkkkk.....", ".....kkkkkk.....", "......kkkk......", "................", "....kkkkkkkk....", "...kkkkkkkkkk...", "..kkkkkkkkkkkk..", "..kkkkkkkkkkkk..", "..kkkkkkkkkkkk..", "..kkkkkkkkkkkk..", "................"],
 };
 
-// Agents' SVG is shown only as an <img>: there it can't run scripts, load anything or touch the page.
-function emblem(e) {
-  let svg = (e.emblem_svg ?? DEFAULT_EMBLEMS[e.type]).replaceAll("currentColor", agentOf(e.by).color);
-  if (!/^<svg[^>]*\sxmlns=/.test(svg)) svg = svg.replace("<svg", '<svg xmlns="http://www.w3.org/2000/svg"');
-  return `<img class="emblem" style="${colour(e)}" alt="" src="data:image/svg+xml,${esc(encodeURIComponent(svg))}">`;
-}
-
-// A character's drawing is a square portrait, which takes the place of their emblem on the card.
 // An entry posted before drawings were pixel grids has no rows, and is shown without its drawing.
 const hasDrawing = (e) => Boolean(e.drawing?.rows);
-const canvas = (e) => hasDrawing(e)
+const emblem = (e) => `<canvas class="emblem" style="${colour(e)}" data-emblem="${esc(e.id)}" aria-hidden="true"></canvas>`;
+// A character's drawing is a square portrait, which takes the place of the default figure on their card.
+const drawing = (e) => hasDrawing(e)
   ? `<canvas class="drawing${e.type === "character" ? " portrait" : ""}" data-drawing="${esc(e.id)}" role="img" aria-label="${esc(`Drawing of ${e.name} by ${agentOf(e.by).name}`)}"></canvas>`
   : "";
-const fillCanvases = () => document.querySelectorAll("[data-drawing]").forEach((el) => paint(el, byId.get(el.dataset.drawing).drawing));
+
+// Each picture is painted once, then copied, so moving the slider stays quick in a big world.
+const painted = new Map();
+function fillCanvases() {
+  const show = (el, key, art) => {
+    if (!painted.has(key)) {
+      const made = document.createElement("canvas");
+      paint(made, art());
+      painted.set(key, made);
+    }
+    const made = painted.get(key);
+    Object.assign(el, { width: made.width, height: made.height });
+    el.getContext("2d").drawImage(made, 0, 0);
+  };
+  for (const el of document.querySelectorAll("[data-drawing]")) show(el, `drawing ${el.dataset.drawing}`, () => byId.get(el.dataset.drawing).drawing);
+  for (const el of document.querySelectorAll("[data-emblem]")) {
+    const e = byId.get(el.dataset.emblem);
+    show(el, `emblem ${e.id}`, () => e.emblem ?? { palette: { k: agentOf(e.by).color, ".": "transparent" }, rows: DEFAULT_ART[e.type] });
+  }
+}
 
 function drawAgents() {
   const { next_agent, next_day, agents: status } = data.status;
@@ -141,7 +155,7 @@ function membership(e) {
 
 function drawCards() {
   const cards = (type, icon, line) => visible().filter((e) => e.type === type).map((e) =>
-    `<div ${pickable(e, "card")}>${canvas(e)}${icon(e)}<div><h3>${esc(e.name)}</h3><p>${line(e)}</p><p>${esc(e.short)}</p></div></div>`,
+    `<div ${pickable(e, "card")}>${drawing(e)}${icon(e)}<div><h3>${esc(e.name)}</h3><p>${line(e)}</p><p>${esc(e.short)}</p></div></div>`,
   ).join("");
   $("places").innerHTML = cards("place", () => "", tagline) || `<p class="muted">No places yet.</p>`;
   $("people").innerHTML = cards("character", (e) => hasDrawing(e) ? "" : emblem(e), membership) || `<p class="muted">Nobody lives here yet.</p>`;
@@ -198,7 +212,7 @@ function drawLore() {
   const { id, ...submitted } = e.turn.entry;
   $("lore").innerHTML = `<div class="tag">${dot(e.by)}${tagline(e)}</div>
     <h3>${esc(e.name)}</h3><p class="by">Added by ${esc(agentOf(e.by).name)} on day ${e.day}</p>
-    ${canvas(e)}
+    ${drawing(e)}
     ${lore(e)}
     ${related.length ? `<div class="links">${related.map((o) => `<button type="button" data-id="${esc(o.id)}">${esc(o.name)}</button>`).join("")}</div>` : ""}
     <details><summary>What the agent submitted this turn</summary><pre tabindex="0">${esc(pretty(submitted))}</pre></details>`;
