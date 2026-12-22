@@ -10,7 +10,7 @@
       "binding": "DB",
       "database_name": "shared-world",
       // Replace with the id printed by `npx wrangler d1 create shared-world`.
-      "database_id": "00000000-0000-0000-0000-000000000000"
+      "database_id": "574b02f1-9cc3-4e33-8b8e-3721055479bc"
     }
   ]
 }
