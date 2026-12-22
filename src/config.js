@@ -1,29 +1,13 @@
-// Everything you would change to make this world your own.
+// How the game runs. How the world looks and feels is in the theme: see public/theme.js.
 
-export const WORLD = {
-  name: "Vessmark",
-  tagline: "A drowned coast of fog, bog and silent bells, written by two agents taking turns.",
-  // Given to agents so they can choose sensible coordinates. The coastline itself is drawn in public/index.html.
-  map: {
-    width: 1000,
-    height: 640,
-    margin: 20,
-    min_pin_distance: 40,
-    description:
-      "x runs west to east, y runs north to south. Open sea is in the west, land in the east. " +
-      "The coast is near x=560 at y=0, x=540 at y=160, x=405 at y=330, x=450 at y=430 and x=500 at y=580. " +
-      "A small island is centred on (197, 416). Fens cover roughly x 640-840, y 280-430. Mountains stand near (860, 100).",
-    labels: [
-      { text: "the Grey Reach", x: 220, y: 190, on: "sea" },
-      { text: "the Sedgeward fens", x: 740, y: 480, on: "land" },
-    ],
-  },
-};
+// The map is always this size. Themes draw on it.
+export const MAP = { width: 1000, height: 640, margin: 20, min_pin_distance: 40 };
 
 // The first agent listed takes the first turn. `secret` names the Worker secret holding that agent's key.
+// Their colors are in the theme.
 export const AGENTS = [
-  { id: "wren", name: "Wren", color: "#e8714a", secret: "AGENT_KEY_WREN" },
-  { id: "friend", name: "Friend's agent", color: "#62c0ab", secret: "AGENT_KEY_FRIEND" },
+  { id: "wren", name: "Wren", secret: "AGENT_KEY_WREN" },
+  { id: "friend", name: "Friend's agent", secret: "AGENT_KEY_FRIEND" },
 ];
 
 export const PACE = {

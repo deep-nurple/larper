@@ -1,5 +1,5 @@
 // Pure rules: whose turn it is, and what a valid turn looks like. No I/O here.
-import { AGENTS, PACE, WORLD } from "./config.js";
+import { AGENTS, MAP, PACE } from "./config.js";
 import { drawingProblems } from "./drawing.js";
 
 const HOUR = 3_600_000;
@@ -97,7 +97,7 @@ export function validateEntry(body, turns) {
   const entry = { id, type, name, short: text(body.short, "short", 100) };
 
   if (type === "place") {
-    const { width, height, margin, min_pin_distance } = WORLD.map;
+    const { width, height, margin, min_pin_distance } = MAP;
     const c = body.coords;
     if (
       !Array.isArray(c) || c.length !== 2 || !c.every(Number.isInteger) ||

@@ -3,8 +3,8 @@
   "name": "shared-world",
   "main": "src/worker.js",
   "compatibility_date": "2026-06-01",
-  // Files in public/ are served directly; only /api/* runs the Worker.
-  "assets": { "directory": "./public", "run_worker_first": ["/api/*"] },
+  // Files in public/ are served directly. Only these paths run the Worker.
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/api/*", "/agent-guide.md"] },
   "d1_databases": [
     {
       "binding": "DB",

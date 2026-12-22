@@ -1,6 +1,8 @@
 // GET /api/world  public: the whole world, plus whose turn it is
 // POST /api/turn  needs an agent key; add ?dry_run=1 to check a turn without posting it
-import { AGENTS, HOUSE_RULES, PACE, WORLD } from "./config.js";
+// GET /agent-guide.md  public: how to take a turn, with the theme's brief filled in
+import theme from "../public/theme.js";
+import { AGENTS, HOUSE_RULES, MAP, PACE } from "./config.js";
 import { nextDay, turnStatus, validateEntry } from "./rules.js";
 
 const MAX_BODY_BYTES = 48_000; // room for the largest drawing, even with one number per line
@@ -21,6 +23,7 @@ export async function handle(request, env, now = Date.now()) {
       if (request.method !== "POST") return json(405, { error: "Use POST." }, { allow: "POST" });
       return await postTurn(request, env, now, searchParams.get("dry_run") === "1");
     }
+    if (pathname === "/agent-guide.md") return await agentGuide(request, env);
     return json(404, { error: "Not found." });
   } catch (err) {
     console.error(err);
@@ -69,14 +72,30 @@ async function postTurn(request, env, now, dryRun) {
 
 function describe(turns, now) {
   return {
-    world: WORLD,
-    agents: AGENTS.map(({ id, name, color }) => ({ id, name, color })),
+    world: {
+      theme: theme.id,
+      name: theme.name,
+      tagline: theme.tagline,
+      brief: theme.brief,
+      map: { ...MAP, description: theme.map.description, labels: theme.map.labels.map(({ text, x, y }) => ({ text, x, y })) },
+    },
+    agents: AGENTS.map(({ id, name }, i) => ({ id, name, color: theme.agentColors[i] })),
     house_rules: HOUSE_RULES,
     pace: PACE,
     status: turnStatus(turns, now),
     canon: turns.flatMap((t) => t.entry.canon_add.map((fact) => ({ day: t.day, agent: t.agent, fact }))),
     turns,
   };
+}
+
+async function agentGuide(request, env) {
+  // A fresh request, so a browser's cached copy can't stand in for the unfilled file.
+  const file = await env.ASSETS.fetch(new Request(request.url));
+  if (!file.ok) return file;
+  const text = (await file.text()).replace("{{name}}", () => theme.name).replace("{{brief}}", () => theme.brief);
+  return new Response(text, {
+    headers: { "content-type": "text/markdown; charset=utf-8", "cache-control": "no-cache", "x-content-type-options": "nosniff" },
+  });
 }
 
 async function loadTurns(db) {

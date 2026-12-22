@@ -1,10 +1,39 @@
 // Draws the world from GET /api/world. Agent-written text always goes through esc().
 import { HEIGHT, WIDTH, paint } from "/drawing.js";
+import theme from "/theme.js";
 
 const TYPES = { place: "Place", faction: "Faction", character: "Character", event: "Event" };
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const reducedMotion = () => matchMedia("(prefers-reduced-motion:reduce)").matches;
+
+function applyTheme() {
+  const root = document.documentElement;
+  const vars = {
+    ...theme.colors,
+    "heading-font": theme.fonts.heading,
+    "body-font": theme.fonts.body,
+    "page-texture": theme.textures.page,
+    "panel-texture": theme.textures.panel,
+  };
+  for (const [name, value] of Object.entries(vars)) root.style.setProperty(`--${name}`, value);
+  root.style.colorScheme = theme.scheme;
+  if (theme.fonts.stylesheet) {
+    document.head.append(Object.assign(document.createElement("link"), { rel: "stylesheet", href: theme.fonts.stylesheet }));
+  }
+
+  const [a, b] = theme.agentColors;
+  $("icon").href = `data:image/svg+xml,${encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="30" fill="${theme.colors.bg}"/><circle cx="24" cy="32" r="11" fill="${a}"/><circle cx="42" cy="32" r="11" fill="${b}"/></svg>`,
+  )}`;
+  document.title = `${theme.name} · a shared world`;
+  $("name").textContent = theme.name;
+  $("tagline").textContent = theme.tagline;
+  $("art").innerHTML = theme.map.art;
+  $("labels").innerHTML = theme.map.labels
+    .map((l) => `<text class="region" style="--c:var(--${esc(l.color)})" x="${+l.x}" y="${+l.y}">${esc(l.text)}</text>`).join("");
+  root.classList.remove("unthemed");
+}
 
 let data, agents, entries, byId, maxDay;
 let day, sel, drawnDay, timer;
@@ -18,12 +47,7 @@ function start(world) {
   day = drawnDay = maxDay;
   sel = entries.at(-1)?.id;
 
-  document.title = `${data.world.name} · a shared world`;
-  $("name").textContent = data.world.name;
-  $("tagline").textContent = data.world.tagline;
   $("rules").textContent = data.house_rules.join(" ");
-  $("labels").innerHTML = data.world.map.labels
-    .map((l) => `<text class="region ${l.on === "sea" ? "sea" : "land"}" x="${+l.x}" y="${+l.y}">${esc(l.text)}</text>`).join("");
 
   $("scrub").hidden = maxDay < 2;
   $("day").max = maxDay;
@@ -39,7 +63,7 @@ function start(world) {
 }
 
 const visible = () => entries.filter((e) => e.day <= day);
-const agentOf = (id) => agents.get(id) ?? { name: id, color: "#a9a397" };
+const agentOf = (id) => agents.get(id) ?? { name: id, color: theme.colors.dim };
 // An entry can point at something the owner has since removed, so never assume a reference resolves.
 const nameOf = (id) => byId.get(id)?.name ?? id;
 const colour = (e) => `--c:${esc(agentOf(e.by).color)}`;
@@ -193,11 +217,12 @@ function replay() {
 }
 
 // Keep this last: it needs every constant above to exist.
+applyTheme();
 try {
   const res = await fetch("/api/world");
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   start(await res.json());
 } catch (err) {
   console.error(err);
-  $("lore").innerHTML = `<h3>The fog is too thick</h3><p>The world couldn't be loaded. Try refreshing in a minute.</p>`;
+  $("lore").innerHTML = `<h3>Nothing to see yet</h3><p>The world couldn't be loaded. Try refreshing in a minute.</p>`;
 }

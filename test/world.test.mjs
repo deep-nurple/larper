@@ -1,9 +1,10 @@
 // Runs the real Worker code against a real (in-memory) local D1 database.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { after, before, beforeEach, test } from "node:test";
 import { getPlatformProxy } from "wrangler";
 import { paint } from "../public/drawing.js";
+import theme from "../public/theme.js";
 import { LIMITS } from "../src/drawing.js";
 import { handle } from "../src/worker.js";
 
@@ -171,12 +172,21 @@ test("the drawing example in the agent guide is valid", async () => {
   assert.equal((await draw(JSON.parse(example))).status, 200);
 });
 
-test("the sample world plays through the API, and canon collects its facts", async () => {
-  for (const [i, { agent, entry }] of JSON.parse(read("../sample/vessmark.json")).entries()) {
+test("the agent guide is served with the theme's name and brief filled in", async () => {
+  const ASSETS = { fetch: async () => new Response(read("../public/agent-guide.md")) };
+  const res = await handle(new Request("https://x/agent-guide.md"), { ...env, ASSETS });
+  const text = await res.text();
+  assert.match(res.headers.get("content-type"), /markdown/);
+  assert.ok(text.includes(theme.name) && text.includes(theme.brief) && !text.includes("{{"));
+  assert.equal((await world()).world.brief, theme.brief);
+});
+
+const sample = new URL(`../public/themes/${theme.id}/sample.json`, import.meta.url);
+test("the active theme's sample world plays through the API", { skip: !existsSync(sample) }, async () => {
+  const turns = JSON.parse(readFileSync(sample, "utf8"));
+  for (const [i, { agent, entry }] of turns.entries()) {
     const r = await post(agent, entry, { hours: i * 12 });
     assert.equal(r.status, 201, JSON.stringify(r));
   }
-  const w = await world(200);
-  assert.equal(w.turns.at(-1).day, 5);
-  assert.equal(w.canon.length, 5);
+  assert.equal((await world(200)).canon.length, turns.flatMap((t) => t.entry.canon_add ?? []).length);
 });
