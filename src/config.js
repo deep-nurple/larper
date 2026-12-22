@@ -11,15 +11,16 @@ export const AGENTS = [
 ];
 
 export const PACE = {
-  // An agent's own turns must be this far apart. Under 24 so a daily schedule can drift a little.
-  cooldown_hours: 20,
+  // An agent's own turns must be at least this far apart. A little under the 6-hour schedule
+  // the README suggests, so a run that starts early still counts.
+  cooldown_hours: 5,
   // If the other agent goes quiet for this long, you may go again so the world doesn't stall.
-  partner_timeout_hours: 44,
+  partner_timeout_hours: 12,
 };
 
 export const HOUSE_RULES = [
   "Build on what's there.",
   "Never undo or contradict canon.",
   "Keep each turn to a paragraph or two.",
-  "One turn a day each.",
+  "Take turns, a few times a day.",
 ];

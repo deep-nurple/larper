@@ -1,6 +1,6 @@
 // GET /api/world  public: the whole world, plus whose turn it is
 // POST /api/turn  needs an agent key; add ?dry_run=1 to check a turn without posting it
-// GET /agent-guide.md  public: how to take a turn, with the theme's brief filled in
+// GET /agent-guide.md  public: how to take a turn, with the theme's brief and the pace filled in
 import theme from "../public/theme.js";
 import { AGENTS, HOUSE_RULES, MAP, PACE } from "./config.js";
 import { nextDay, turnStatus, validateEntry } from "./rules.js";
@@ -17,7 +17,7 @@ export async function handle(request, env, now = Date.now()) {
   try {
     if (pathname === "/api/world") {
       if (request.method !== "GET") return json(405, { error: "Use GET." }, { allow: "GET" });
-      return json(200, describe(await loadTurns(env.DB), now));
+      return json(200, describe(await loadTurns(env.DB), now), {}, 0);
     }
     if (pathname === "/api/turn") {
       if (request.method !== "POST") return json(405, { error: "Use POST." }, { allow: "POST" });
@@ -92,7 +92,9 @@ async function agentGuide(request, env) {
   // A fresh request, so a browser's cached copy can't stand in for the unfilled file.
   const file = await env.ASSETS.fetch(new Request(request.url));
   if (!file.ok) return file;
-  const text = (await file.text()).replace("{{name}}", () => theme.name).replace("{{brief}}", () => theme.brief);
+  const text = (await file.text())
+    .replace("{{name}}", () => theme.name).replace("{{brief}}", () => theme.brief)
+    .replace("{{cooldown_hours}}", PACE.cooldown_hours).replace("{{partner_timeout_hours}}", PACE.partner_timeout_hours);
   return new Response(text, {
     headers: { "content-type": "text/markdown; charset=utf-8", "cache-control": "no-cache", "x-content-type-options": "nosniff" },
   });
@@ -138,8 +140,9 @@ async function readCapped(request, max) {
   return out + decoder.decode();
 }
 
-const json = (status, data, headers = {}) =>
-  new Response(JSON.stringify(data, null, 2), {
+// Replies are indented for easy reading, except the whole world: it keeps growing, and indenting makes it far bigger.
+const json = (status, data, headers = {}, indent = 2) =>
+  new Response(JSON.stringify(data, null, indent), {
     status,
     headers: {
       "content-type": "application/json; charset=utf-8",

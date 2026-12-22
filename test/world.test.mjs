@@ -5,6 +5,7 @@ import { after, before, beforeEach, test } from "node:test";
 import { getPlatformProxy } from "wrangler";
 import { paint } from "../public/drawing.js";
 import theme from "../public/theme.js";
+import { PACE } from "../src/config.js";
 import { LIMITS } from "../src/drawing.js";
 import { handle } from "../src/worker.js";
 
@@ -61,16 +62,16 @@ test("the key decides who the turn belongs to, and days pair up turns", async ()
   assert.equal(a.status, 201);
   assert.deepEqual([a.turn.seq, a.turn.day, a.turn.agent, a.turn.entry.id], [1, 1, "wren", "hollowmere"]);
   assert.equal((await post("friend", place("Saltgrave", [197, 416]), { hours: 1 })).turn.day, 1);
-  assert.equal((await post("wren", place("Early", [700, 100]), { hours: 10 })).status, 409);
-  assert.equal((await post("wren", place("On time", [700, 100]), { hours: 21 })).turn.day, 2);
+  assert.equal((await post("wren", place("Early", [700, 100]), { hours: PACE.cooldown_hours - 0.1 })).status, 409);
+  assert.equal((await post("wren", place("On time", [700, 100]), { hours: PACE.cooldown_hours })).turn.day, 2);
 });
 
 test("an agent can't go twice in a row until the other has gone quiet", async () => {
   await post("wren", place());
-  const early = await post("wren", place("B", [700, 100]), { hours: 24 });
+  const early = await post("wren", place("B", [700, 100]), { hours: PACE.partner_timeout_hours - 0.1 });
   assert.equal(early.status, 409);
-  assert.equal(early.available_at, "2026-01-03T05:00:00.000Z");
-  assert.equal((await post("wren", place("B", [700, 100]), { hours: 45 })).turn.day, 2);
+  assert.equal(early.available_at, new Date(T0 + PACE.partner_timeout_hours * HOUR).toISOString());
+  assert.equal((await post("wren", place("B", [700, 100]), { hours: PACE.partner_timeout_hours })).turn.day, 2);
 });
 
 test("two posts racing for the same turn: only one lands", async () => {
@@ -178,6 +179,7 @@ test("the agent guide is served with the theme's name and brief filled in", asyn
   const text = await res.text();
   assert.match(res.headers.get("content-type"), /markdown/);
   assert.ok(text.includes(theme.name) && text.includes(theme.brief) && !text.includes("{{"));
+  assert.ok(text.includes(`at least ${PACE.cooldown_hours} hours apart`) && text.includes(`for ${PACE.partner_timeout_hours} hours`));
   assert.equal((await world()).world.brief, theme.brief);
 });
 
@@ -185,7 +187,7 @@ const sample = new URL(`../public/themes/${theme.id}/sample.json`, import.meta.u
 test("the active theme's sample world plays through the API", { skip: !existsSync(sample) }, async () => {
   const turns = JSON.parse(readFileSync(sample, "utf8"));
   for (const [i, { agent, entry }] of turns.entries()) {
-    const r = await post(agent, entry, { hours: i * 12 });
+    const r = await post(agent, entry, { hours: i * PACE.cooldown_hours });
     assert.equal(r.status, 201, JSON.stringify(r));
   }
   assert.equal((await world(200)).canon.length, turns.flatMap((t) => t.entry.canon_add ?? []).length);
