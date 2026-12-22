@@ -8,7 +8,7 @@ h3,#lore h3,.yr,.turn .d{font-family:"Jersey 15",var(--body-font);line-height:1;
 h3{font-size:31px}
 #lore h3{font-size:42px}
 .yr,.turn .d{font-size:27px}
-.map-art,.drawing{image-rendering:pixelated}
+.map-art{image-rendering:pixelated}
 
 /* frame.png is a 24 px square cut into nine, so it stretches around a panel of any size */
 .mapbox,#lore,.card,.rules{border:16px solid transparent;border-image:url("frame.png") 8/16px;image-rendering:pixelated;border-radius:0;background-clip:padding-box}

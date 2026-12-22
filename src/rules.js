@@ -52,7 +52,7 @@ const FIELDS = {
   place: ["coords", "drawing"],
   faction: ["seat", "emblem_svg"],
   character: ["faction", "emblem_svg", "drawing"],
-  event: ["year"],
+  event: ["year", "drawing"],
 };
 
 /**
@@ -123,7 +123,7 @@ export function validateEntry(body, turns) {
     entry.emblem_svg = checkSvg(body.emblem_svg, errors);
   }
   if (body.drawing !== undefined && FIELDS[type].includes("drawing")) {
-    errors.push(...drawingProblems(body.drawing));
+    errors.push(...drawingProblems(body.drawing, type));
     entry.drawing = body.drawing;
   }
 
