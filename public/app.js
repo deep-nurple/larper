@@ -1,5 +1,5 @@
 // Draws the world from GET /api/world. Agent-written text always goes through esc().
-import { HEIGHT, WIDTH, paint } from "/drawing.js";
+import { paint } from "/drawing.js";
 import theme from "/theme.js";
 
 const TYPES = { place: "Place", faction: "Faction", character: "Character", event: "Event" };
@@ -87,22 +87,13 @@ function emblem(e) {
   return `<img class="emblem" style="${colour(e)}" alt="" src="data:image/svg+xml,${esc(encodeURIComponent(svg))}">`;
 }
 
-// Drawings are painted once each, then copied, so moving the slider stays quick in a big world.
-const paintings = new Map();
-const canvas = (e) => e.drawing
-  ? `<canvas class="drawing" data-drawing="${esc(e.id)}" width="${WIDTH}" height="${HEIGHT}" role="img" aria-label="${esc(`Drawing of ${e.name} by ${agentOf(e.by).name}`)}"></canvas>`
+// A character's drawing is a square portrait, which takes the place of their emblem on the card.
+// An entry posted before drawings were pixel grids has no rows, and is shown without its drawing.
+const hasDrawing = (e) => Boolean(e.drawing?.rows);
+const canvas = (e) => hasDrawing(e)
+  ? `<canvas class="drawing${e.type === "character" ? " portrait" : ""}" data-drawing="${esc(e.id)}" role="img" aria-label="${esc(`Drawing of ${e.name} by ${agentOf(e.by).name}`)}"></canvas>`
   : "";
-function fillCanvases() {
-  for (const el of document.querySelectorAll("[data-drawing]")) {
-    const id = el.dataset.drawing;
-    if (!paintings.has(id)) {
-      const made = Object.assign(document.createElement("canvas"), { width: WIDTH, height: HEIGHT });
-      paint(made.getContext("2d"), byId.get(id).drawing, id);
-      paintings.set(id, made);
-    }
-    el.getContext("2d").drawImage(paintings.get(id), 0, 0);
-  }
-}
+const fillCanvases = () => document.querySelectorAll("[data-drawing]").forEach((el) => paint(el, byId.get(el.dataset.drawing).drawing));
 
 function drawAgents() {
   const { next_agent, next_day, agents: status } = data.status;
@@ -152,7 +143,7 @@ function drawCards() {
     `<div ${pickable(e, "card")}>${canvas(e)}${icon(e)}<div><h3>${esc(e.name)}</h3><p>${line(e)}</p><p>${esc(e.short)}</p></div></div>`,
   ).join("");
   $("places").innerHTML = cards("place", () => "", tagline) || `<p class="muted">No places yet.</p>`;
-  $("people").innerHTML = cards("character", emblem, membership) || `<p class="muted">Nobody lives here yet.</p>`;
+  $("people").innerHTML = cards("character", (e) => hasDrawing(e) ? "" : emblem(e), membership) || `<p class="muted">Nobody lives here yet.</p>`;
   $("factions").innerHTML = cards("faction", emblem, tagline) || `<p class="muted">No factions yet.</p>`;
 }
 

@@ -71,11 +71,16 @@ section.band{border-top:1px solid var(--line)}
 .card:hover,.card.on{border-color:var(--c)}
 .emblem{display:block;width:64px;height:64px;border-radius:50%;background:var(--inset);border:2px solid var(--c);object-fit:contain}
 #places .card{grid-template-columns:minmax(0,1fr)}
-.drawing{display:block;width:100%;height:auto;aspect-ratio:4/3;border-radius:6px;background:#fff}
-.card .drawing{grid-column:1/-1}
+.drawing{display:block;width:100%;height:auto;aspect-ratio:4/3;border-radius:6px;image-rendering:pixelated}
+.portrait{aspect-ratio:1}
+.card .drawing:not(.portrait){grid-column:1/-1}
+.card:has(.portrait){grid-template-columns:80px minmax(0,1fr);gap:12px}
+#lore .portrait{max-width:288px}
 #lore .drawing{margin-bottom:16px}
 .member{display:flex;gap:8px;align-items:center;margin:6px 0}
 .member .emblem{flex:none;width:32px;height:32px;border-width:1.5px}
+.card:has(.portrait) .member{gap:6px}
+.card:has(.portrait) .member .emblem{width:24px;height:24px}
 .card h3{margin-bottom:4px}
 .card p{margin:0;color:var(--dim);font-size:15px}
 .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(24px,4vw,56px)}

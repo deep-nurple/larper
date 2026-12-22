@@ -47,8 +47,7 @@ for (const id of ids) {
 test("the active theme is one of the folders", () => assert.ok(ids.includes(active.id)));
 
 test("nothing outside the themes sets a color or font", () => {
-  const paper = "#fff"; // the blank sheet under a drawing, part of the drawing format
-  assert.deepEqual([...css.matchAll(/#[0-9a-f]{3,8}\b/gi)].map((m) => m[0]).filter((c) => c !== paper), []);
+  assert.deepEqual([...css.matchAll(/#[0-9a-f]{3,8}\b/gi)].map((m) => m[0]), []);
   assert.doesNotMatch(css + read("index.html"), /googleapis|serif/);
   assert.doesNotMatch(read("index.html") + read("app.js"), /(fill|stroke)="#/);
 });

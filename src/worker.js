@@ -6,7 +6,7 @@ import theme from "../public/theme.js";
 import { AGENTS, HOUSE_RULES, MAP, PACE } from "./config.js";
 import { nextDay, turnStatus, validateEntry, validateName } from "./rules.js";
 
-const MAX_BODY_BYTES = 48_000; // room for the largest drawing, even with one number per line
+const MAX_BODY_BYTES = 48_000; // several times the largest valid entry
 const MIN_KEY_LENGTH = 32;
 const PAGE_SIZE = 200; // turns per reply
 
