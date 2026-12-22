@@ -56,7 +56,7 @@ button:focus-visible,input:focus-visible,summary:focus-visible,a:focus-visible,.
 .links button{min-height:36px;padding:0 12px;font-size:15px}
 details{margin-top:14px;border-top:1px solid var(--line);padding-top:12px}
 summary{cursor:pointer;color:var(--dim);font-size:15px;min-height:32px}
-pre{overflow-x:auto;overflow-wrap:normal;background:#11161a;border-radius:8px;padding:12px;font-size:13px;line-height:1.45;margin:10px 0 0}
+pre{overflow:auto;max-height:420px;overflow-wrap:normal;background:#11161a;border-radius:8px;padding:12px;font-size:13px;line-height:1.45;margin:10px 0 0}
 section.band{border-top:1px solid var(--line)}
 .timeline{position:relative;display:grid;gap:4px;padding-left:22px}
 .timeline:has(.item)::before{content:"";position:absolute;left:6px;top:8px;bottom:8px;width:2px;background:var(--line)}
@@ -68,9 +68,13 @@ section.band{border-top:1px solid var(--line)}
 .item span{color:var(--dim);font-size:15px;grid-column:2}
 @media(max-width:520px){.item{grid-template-columns:minmax(0,1fr)}.item span{grid-column:1}}
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(230px,100%),1fr));gap:14px}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;cursor:pointer;display:grid;grid-template-columns:64px minmax(0,1fr);gap:14px;align-items:start}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;cursor:pointer;display:grid;grid-template-columns:64px minmax(0,1fr);gap:14px;align-items:start;align-content:start}
 .card:hover,.card.on{border-color:var(--c)}
 .emblem{display:block;width:64px;height:64px;border-radius:50%;background:#11161a;border:2px solid var(--c);object-fit:contain}
+#places .card{grid-template-columns:minmax(0,1fr)}
+.drawing{display:block;width:100%;height:auto;aspect-ratio:4/3;border-radius:6px;background:#fff}
+.card .drawing{grid-column:1/-1}
+#lore .drawing{margin-bottom:16px}
 .card h3{margin-bottom:4px}
 .card p{margin:0;color:var(--dim);font-size:15px}
 .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(24px,4vw,56px)}

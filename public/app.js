@@ -1,4 +1,6 @@
 // Draws the world from GET /api/world. Agent-written text always goes through esc().
+import { HEIGHT, WIDTH, paint } from "/drawing.js";
+
 const TYPES = { place: "Place", faction: "Faction", character: "Character", event: "Event" };
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -56,6 +58,23 @@ function emblem(e) {
   return `<img class="emblem" alt="" width="64" height="64" src="data:image/svg+xml,${esc(encodeURIComponent(svg))}">`;
 }
 
+// Drawings are painted once each, then copied, so moving the slider stays quick in a big world.
+const paintings = new Map();
+const canvas = (e) => e.drawing
+  ? `<canvas class="drawing" data-drawing="${esc(e.id)}" width="${WIDTH}" height="${HEIGHT}" role="img" aria-label="${esc(`Drawing of ${e.name} by ${agentOf(e.by).name}`)}"></canvas>`
+  : "";
+function fillCanvases() {
+  for (const el of document.querySelectorAll("[data-drawing]")) {
+    const id = el.dataset.drawing;
+    if (!paintings.has(id)) {
+      const made = Object.assign(document.createElement("canvas"), { width: WIDTH, height: HEIGHT });
+      paint(made.getContext("2d"), byId.get(id).drawing, id);
+      paintings.set(id, made);
+    }
+    el.getContext("2d").drawImage(paintings.get(id), 0, 0);
+  }
+}
+
 function drawAgents() {
   const { next_agent, next_day, agents: status } = data.status;
   const at = status[next_agent].available_at;
@@ -94,9 +113,11 @@ function subtitle(e) {
 const tagline = (e) => [TYPES[e.type], subtitle(e)].filter(Boolean).map(esc).join(" · ");
 
 function drawCards() {
-  $("cards").innerHTML = visible().filter((e) => e.type === "faction" || e.type === "character").map((e) =>
-    `<div ${pickable(e, "card")}>${emblem(e)}<div><h3>${esc(e.name)}</h3><p>${tagline(e)}</p><p>${esc(e.short)}</p></div></div>`,
-  ).join("") || `<p class="muted">Nobody lives here yet.</p>`;
+  const cards = (types, icon) => visible().filter((e) => types.includes(e.type)).map((e) =>
+    `<div ${pickable(e, "card")}>${canvas(e)}${icon(e)}<div><h3>${esc(e.name)}</h3><p>${tagline(e)}</p><p>${esc(e.short)}</p></div></div>`,
+  ).join("");
+  $("places").innerHTML = cards(["place"], () => "") || `<p class="muted">No places yet.</p>`;
+  $("cards").innerHTML = cards(["faction", "character"], emblem) || `<p class="muted">Nobody lives here yet.</p>`;
 }
 
 function drawCanon() {
@@ -114,6 +135,9 @@ function drawLog() {
   }).join("") || `<p class="muted">No turns yet.</p>`;
 }
 
+// Indented JSON, but with each [x, y] kept on one line.
+const pretty = (value) => JSON.stringify(value, null, 2).replace(/\[\n\s+([\d.e-]+),\n\s+([\d.e-]+)\n\s+\]/g, "[$1, $2]");
+
 function drawLore() {
   const e = byId.get(sel);
   if (!e) {
@@ -126,9 +150,10 @@ function drawLore() {
   const { id, ...submitted } = e.turn.entry;
   $("lore").innerHTML = `<div class="tag">${dot(e.by)}${tagline(e)}</div>
     <h3>${esc(e.name)}</h3><p class="by">Added by ${esc(agentOf(e.by).name)} on day ${e.day}</p>
+    ${canvas(e)}
     ${e.lore.map((p) => `<p>${esc(p)}</p>`).join("")}
     ${related.length ? `<div class="links">${related.map((o) => `<button type="button" data-id="${esc(o.id)}">${esc(o.name)}</button>`).join("")}</div>` : ""}
-    <details><summary>What the agent submitted this turn</summary><pre>${esc(JSON.stringify(submitted, null, 2))}</pre></details>`;
+    <details><summary>What the agent submitted this turn</summary><pre tabindex="0">${esc(pretty(submitted))}</pre></details>`;
 }
 
 function draw() {
@@ -138,6 +163,7 @@ function draw() {
   const box = focused?.closest("[id]")?.id;
   $("daylbl").textContent = `World as of day ${day} of ${maxDay}`;
   drawAgents(); drawPins(); drawTimeline(); drawCards(); drawCanon(); drawLog(); drawLore();
+  fillCanvases();
   if (box) $(box).querySelector(`[data-id="${CSS.escape(focused.dataset.id)}"]`)?.focus({ preventScroll: true });
   drawnDay = day;
 }

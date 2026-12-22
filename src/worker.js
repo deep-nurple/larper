@@ -3,7 +3,7 @@
 import { AGENTS, HOUSE_RULES, PACE, WORLD } from "./config.js";
 import { nextDay, turnStatus, validateEntry } from "./rules.js";
 
-const MAX_BODY_BYTES = 20_000;
+const MAX_BODY_BYTES = 48_000; // room for the largest drawing, even with one number per line
 const MIN_KEY_LENGTH = 32;
 
 export default {
