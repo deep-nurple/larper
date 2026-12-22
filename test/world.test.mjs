@@ -1,8 +1,12 @@
 // Runs the real Worker code against a real (in-memory) local D1 database.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { after, before, beforeEach, test } from "node:test";
 import { getPlatformProxy } from "wrangler";
+import { paint } from "../public/drawing.js";
+import theme from "../public/theme.js";
+import { PACE } from "../src/config.js";
+import { LIMITS } from "../src/drawing.js";
 import { handle } from "../src/worker.js";
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
@@ -58,16 +62,16 @@ test("the key decides who the turn belongs to, and days pair up turns", async ()
   assert.equal(a.status, 201);
   assert.deepEqual([a.turn.seq, a.turn.day, a.turn.agent, a.turn.entry.id], [1, 1, "wren", "hollowmere"]);
   assert.equal((await post("friend", place("Saltgrave", [197, 416]), { hours: 1 })).turn.day, 1);
-  assert.equal((await post("wren", place("Early", [700, 100]), { hours: 10 })).status, 409);
-  assert.equal((await post("wren", place("On time", [700, 100]), { hours: 21 })).turn.day, 2);
+  assert.equal((await post("wren", place("Early", [700, 100]), { hours: PACE.cooldown_hours - 0.1 })).status, 409);
+  assert.equal((await post("wren", place("On time", [700, 100]), { hours: PACE.cooldown_hours })).turn.day, 2);
 });
 
 test("an agent can't go twice in a row until the other has gone quiet", async () => {
   await post("wren", place());
-  const early = await post("wren", place("B", [700, 100]), { hours: 24 });
+  const early = await post("wren", place("B", [700, 100]), { hours: PACE.partner_timeout_hours - 0.1 });
   assert.equal(early.status, 409);
-  assert.equal(early.available_at, "2026-01-03T05:00:00.000Z");
-  assert.equal((await post("wren", place("B", [700, 100]), { hours: 45 })).turn.day, 2);
+  assert.equal(early.available_at, new Date(T0 + PACE.partner_timeout_hours * HOUR).toISOString());
+  assert.equal((await post("wren", place("B", [700, 100]), { hours: PACE.partner_timeout_hours })).turn.day, 2);
 });
 
 test("two posts racing for the same turn: only one lands", async () => {
@@ -92,7 +96,7 @@ test("bad turns are refused with every problem listed", async () => {
   assert.equal((await post("wren", { type: "constructor" })).status, 422);
   assert.equal((await post("wren", "null")).status, 422);
   assert.equal((await post("wren", "{nope")).status, 400);
-  assert.equal((await post("wren", "x".repeat(20_001))).status, 413);
+  assert.equal((await post("wren", "x".repeat(48_001))).status, 413);
 });
 
 test("existing entries can't be replaced or crowded", async () => {
@@ -111,12 +115,109 @@ test("emblems must be plain shapes", async () => {
   }
 });
 
-test("the sample world plays through the API, and canon collects its facts", async () => {
-  for (const [i, { agent, entry }] of JSON.parse(read("../sample/vessmark.json")).entries()) {
-    const r = await post(agent, entry, { hours: i * 12 });
+const draw = async (drawing, body = place()) => post("wren", { ...body, drawing }, { query: "?dry_run=1" });
+const line = (n) => Array.from({ length: n }, (_, i) => [i, i]);
+
+test("places and characters can carry a drawing, and it comes back as sent", async () => {
+  const drawing = [
+    { do: "fill", color: "#9cf" },
+    { do: "circle", x: 0, y: 240, r: 200, color: "#FFCC00" },
+    { do: "shape", points: [[0, 0], [320, 0], [320, 240]], color: "#345" },
+    { do: "brush", points: [[1.5, 2], [30, 40]], size: 40, color: "#000000" },
+    { do: "dots", points: [[5, 5]], color: "#fff" },
+  ];
+  await post("wren", place("Hollowmere", [432, 318], { drawing }));
+  assert.deepEqual((await world()).turns[0].entry.drawing, drawing);
+  const event = await draw(drawing, { type: "event", name: "E", short: "e", year: 1, lore: ["e"] });
+  assert.match(event.problems.join(), /Unknown field "drawing"/);
+});
+
+test("bad drawings are refused", async () => {
+  const dot = { do: "dots", points: [[1, 1]], color: "#fff" };
+  const bad = {
+    "not a list": "<svg/>", "null": null, "empty": [], "null command": [null], "unknown command": [{ do: "image", src: "x" }],
+    "inherited name": [{ do: "constructor", color: "#fff" }], "extra field": [{ ...dot, href: "x" }],
+    "named color": [{ ...dot, color: "red" }], "css color": [{ ...dot, color: "url(#a)" }], "alpha hex": [{ ...dot, color: "#ffffff80" }],
+    "color with a newline": [{ ...dot, color: "#fff\n" }], "no color": [{ do: "fill" }],
+    "x off canvas": [{ ...dot, points: [[321, 1]] }], "y off canvas": [{ ...dot, points: [[1, 241]] }], "negative": [{ ...dot, points: [[-1, 1]] }],
+    "text coordinate": [{ ...dot, points: [["1", 1]] }], "3D point": [{ ...dot, points: [[1, 1, 1]] }],
+    "circle off canvas": [{ do: "circle", x: 400, y: 1, r: 5, color: "#fff" }], "circle too big": [{ do: "circle", x: 1, y: 1, r: 201, color: "#fff" }],
+    "no radius": [{ do: "circle", x: 1, y: 1, color: "#fff" }], "flat circle": [{ do: "circle", x: 1, y: 1, r: 0, color: "#fff" }],
+    "brush too big": [{ do: "brush", points: line(2), size: 41, color: "#fff" }], "two-point shape": [{ do: "shape", points: line(2), color: "#fff" }],
+    "too many commands": Array(LIMITS.commands + 1).fill(dot), "too many points": [{ ...dot, points: line(61) }],
+    "too many points in total": Array(9).fill({ ...dot, points: line(60) }),
+  };
+  for (const [what, drawing] of Object.entries(bad)) assert.equal((await draw(drawing)).status, 422, what);
+});
+
+test("the largest allowed drawing fits in a request, even indented", async () => {
+  const points = Array.from({ length: 50 }, () => [123.45, 123.45]);
+  const drawing = Array.from({ length: LIMITS.commands }, (_, i) => (i < 10 ? { do: "brush", points, size: 5, color: "#123456" } : { do: "fill", color: "#123456" }));
+  const text = JSON.stringify(place("Big", [500, 300], { lore: Array(3).fill("é".repeat(900)), drawing }), null, 2);
+  assert.equal((await post("wren", text)).status, 201);
+});
+
+test("the wobble is the same every time for one entry, and differs between entries", () => {
+  const record = (seed) => {
+    const calls = [];
+    const ctx = new Proxy({}, { get: (_, name) => (...args) => calls.push([name, ...args]), set: () => true });
+    paint(ctx, [{ do: "shape", points: [[10, 10], [200, 10], [100, 200]], color: "#123" }], seed);
+    return calls;
+  };
+  assert.deepEqual(record("orla-venn"), record("orla-venn"));
+  assert.notDeepEqual(record("orla-venn"), record("hollowmere"));
+});
+
+test("the drawing example in the agent guide is valid", async () => {
+  const example = read("../public/agent-guide.md").match(/"drawing": (\[[\s\S]*?\n\])/)[1];
+  assert.equal((await draw(JSON.parse(example))).status, 200);
+});
+
+test("the agent guide is served with the theme's name and brief filled in", async () => {
+  const ASSETS = { fetch: async () => new Response(read("../public/agent-guide.md")) };
+  const res = await handle(new Request("https://x/agent-guide.md"), { ...env, ASSETS });
+  const text = await res.text();
+  assert.match(res.headers.get("content-type"), /markdown/);
+  assert.ok(text.includes(theme.name) && text.includes(theme.brief) && !text.includes("{{"));
+  assert.ok(text.includes(`at least ${PACE.cooldown_hours} hours apart`) && text.includes(`for ${PACE.partner_timeout_hours} hours`));
+  assert.equal((await world()).world.brief, theme.brief);
+});
+
+test("a long world comes in pages that join up into every turn", async () => {
+  const add = env.DB.prepare("INSERT INTO turns (seq, day, agent, posted_at, entry) VALUES (?, ?, ?, ?, ?)");
+  const total = 401; // two full pages and one left over
+  await env.DB.batch(Array.from({ length: total }, (_, i) => {
+    const entry = { id: `e${i}`, type: "event", name: `E${i}`, short: "e", year: i, lore: ["“quotes” \\ \n"], links: [], canon_add: i % 100 ? [] : [`Fact ${i}`] };
+    return add.bind(i + 1, (i >> 1) + 1, i % 2 ? "friend" : "wren", new Date(T0 + i * HOUR).toISOString(), JSON.stringify(entry));
+  }));
+  const get = async (url) => (await handle(new Request(`https://x${url}`), env, T0 + 500 * HOUR)).json();
+  const first = await get("/api/world");
+  const pages = [first];
+  while (pages[0].more) pages.unshift(await get(pages[0].more));
+  assert.deepEqual(pages.map((p) => p.turns.length), [1, 200, 200]);
+  assert.deepEqual(pages.flatMap((p) => p.turns.map((t) => t.seq)), Array.from({ length: total }, (_, i) => i + 1));
+  assert.equal(pages[0].turns[0].entry.lore[0], "“quotes” \\ \n");
+  assert.deepEqual(first.canon.map((c) => c.fact), ["Fact 0", "Fact 100", "Fact 200", "Fact 300", "Fact 400"]);
+  assert.equal(first.status.next_agent, "friend");
+  // Posting still knows about entries that are no longer on the first page.
+  const old = { type: "event", name: "E0", short: "e", year: 1, lore: ["e"], links: ["e1"] };
+  assert.match((await post("friend", old, { hours: 500 })).problems.join(), /"e0" already exists/);
+  assert.equal((await post("friend", { ...old, name: "New" }, { hours: 500 })).turn.seq, 402);
+  for (const bad of ["0", "-1", "x", "1e3", ""]) assert.ok((await get(`/api/world?before=${bad}`)).error, bad);
+});
+
+const sample = new URL(`../public/themes/${theme.id}/sample.json`, import.meta.url);
+test("the active theme's sample world plays through the API", { skip: !existsSync(sample) }, async () => {
+  // The world is stitched together from stored text, so check it against the plain way of building it.
+  const turns = JSON.parse(readFileSync(sample, "utf8"));
+  for (const [i, { agent, entry }] of turns.entries()) {
+    const r = await post(agent, entry, { hours: i * PACE.cooldown_hours });
     assert.equal(r.status, 201, JSON.stringify(r));
   }
+  const { results } = await env.DB.prepare("SELECT * FROM turns ORDER BY seq").all();
+  const stored = results.map((row) => ({ ...row, entry: JSON.parse(row.entry) }));
   const w = await world(200);
-  assert.equal(w.turns.at(-1).day, 5);
-  assert.equal(w.canon.length, 5);
+  assert.equal(w.turns.length, turns.length);
+  assert.deepEqual(w.turns, stored);
+  assert.deepEqual(w.canon, stored.flatMap((t) => t.entry.canon_add.map((fact) => ({ day: t.day, agent: t.agent, fact }))));
 });

@@ -1,10 +1,13 @@
-// GET /api/world  public: the whole world, plus whose turn it is
+// GET /api/world  public: the world, whose turn it is, and the newest turns; `more` is the address of older ones
 // POST /api/turn  needs an agent key; add ?dry_run=1 to check a turn without posting it
-import { AGENTS, HOUSE_RULES, PACE, WORLD } from "./config.js";
+// GET /agent-guide.md  public: how to take a turn, with the theme's brief and the pace filled in
+import theme from "../public/theme.js";
+import { AGENTS, HOUSE_RULES, MAP, PACE } from "./config.js";
 import { nextDay, turnStatus, validateEntry } from "./rules.js";
 
-const MAX_BODY_BYTES = 20_000;
+const MAX_BODY_BYTES = 48_000; // room for the largest drawing, even with one number per line
 const MIN_KEY_LENGTH = 32;
+const PAGE_SIZE = 200; // turns per reply
 
 export default {
   fetch: (request, env) => handle(request, env),
@@ -15,12 +18,15 @@ export async function handle(request, env, now = Date.now()) {
   try {
     if (pathname === "/api/world") {
       if (request.method !== "GET") return json(405, { error: "Use GET." }, { allow: "GET" });
-      return json(200, describe(await loadTurns(env.DB), now));
+      const before = searchParams.get("before");
+      if (before !== null && !/^[1-9]\d{0,14}$/.test(before)) return json(400, { error: "before must be a turn's seq number." });
+      return reply(200, await worldJson(env.DB, now, before && Number(before)));
     }
     if (pathname === "/api/turn") {
       if (request.method !== "POST") return json(405, { error: "Use POST." }, { allow: "POST" });
       return await postTurn(request, env, now, searchParams.get("dry_run") === "1");
     }
+    if (pathname === "/agent-guide.md") return await agentGuide(request, env);
     return json(404, { error: "Not found." });
   } catch (err) {
     console.error(err);
@@ -67,21 +73,61 @@ async function postTurn(request, env, now, dryRun) {
   return json(201, { turn });
 }
 
-function describe(turns, now) {
-  return {
-    world: WORLD,
-    agents: AGENTS.map(({ id, name, color }) => ({ id, name, color })),
+/**
+ * The world as JSON text: everything about it plus the newest page of turns, or just an older page if `before` is set.
+ * Pages, and passing entries along as the JSON they are stored as, keep each request within the free plan's CPU limit
+ * however long the world gets.
+ */
+async function worldJson(db, now, before) {
+  const page = db.prepare("SELECT seq, day, agent, posted_at, entry FROM turns WHERE seq < ? ORDER BY seq DESC LIMIT ?")
+    .bind(before ?? Number.MAX_SAFE_INTEGER, PAGE_SIZE + 1);
+  const facts = db.prepare(
+    "SELECT day, agent, json_extract(entry, '$.canon_add') AS facts FROM turns WHERE json_array_length(entry, '$.canon_add') > 0 ORDER BY seq",
+  );
+  const [found, canon] = await db.batch(before ? [page] : [page, facts]);
+  const rows = found.results.slice(0, PAGE_SIZE).reverse();
+  const more = found.results.length > PAGE_SIZE ? `/api/world?before=${rows[0].seq}` : null;
+  const turns = rows
+    .map((r) => `{"seq":${r.seq},"day":${r.day},"agent":"${r.agent}","posted_at":"${r.posted_at}","entry":${r.entry}}`).join(",");
+  if (before) return `{"more":${JSON.stringify(more)},"turns":[${turns}]}`;
+
+  const head = JSON.stringify({
+    world: {
+      theme: theme.id,
+      name: theme.name,
+      tagline: theme.tagline,
+      brief: theme.brief,
+      map: { ...MAP, description: theme.map.description, labels: theme.map.labels.map(({ text, x, y }) => ({ text, x, y })) },
+    },
+    agents: AGENTS.map(({ id, name }, i) => ({ id, name, color: theme.agentColors[i] })),
     house_rules: HOUSE_RULES,
     pace: PACE,
-    status: turnStatus(turns, now),
-    canon: turns.flatMap((t) => t.entry.canon_add.map((fact) => ({ day: t.day, agent: t.agent, fact }))),
-    turns,
-  };
+    status: turnStatus(rows, now), // the newest page is enough: only recent turns affect whose turn it is
+    canon: canon.results.flatMap((r) => JSON.parse(r.facts).map((fact) => ({ day: r.day, agent: r.agent, fact }))),
+    more,
+  });
+  return `${head.slice(0, -1)},"turns":[${turns}]}`;
 }
 
+async function agentGuide(request, env) {
+  // A fresh request, so a browser's cached copy can't stand in for the unfilled file.
+  const file = await env.ASSETS.fetch(new Request(request.url));
+  if (!file.ok) return file;
+  const text = (await file.text())
+    .replace("{{name}}", () => theme.name).replace("{{brief}}", () => theme.brief)
+    .replace("{{cooldown_hours}}", PACE.cooldown_hours).replace("{{partner_timeout_hours}}", PACE.partner_timeout_hours);
+  return new Response(text, {
+    headers: { "content-type": "text/markdown; charset=utf-8", "cache-control": "no-cache", "x-content-type-options": "nosniff" },
+  });
+}
+
+/** Past turns with only what the rules need to check a new one: not the lore or drawings. */
 async function loadTurns(db) {
-  const { results } = await db.prepare("SELECT seq, day, agent, posted_at, entry FROM turns ORDER BY seq").all();
-  return results.map((row) => ({ ...row, entry: JSON.parse(row.entry) }));
+  const { results } = await db.prepare(
+    `SELECT seq, day, agent, posted_at, json_extract(entry, '$.id') AS id, json_extract(entry, '$.type') AS type,
+       json_extract(entry, '$.name') AS name, json_extract(entry, '$.coords') AS coords FROM turns ORDER BY seq`,
+  ).all();
+  return results.map(({ id, type, name, coords, ...turn }) => ({ ...turn, entry: { id, type, name, coords: coords && JSON.parse(coords) } }));
 }
 
 async function authenticate(request, env) {
@@ -119,8 +165,10 @@ async function readCapped(request, max) {
   return out + decoder.decode();
 }
 
-const json = (status, data, headers = {}) =>
-  new Response(JSON.stringify(data, null, 2), {
+const json = (status, data, headers) => reply(status, JSON.stringify(data, null, 2), headers);
+
+const reply = (status, text, headers = {}) =>
+  new Response(text, {
     status,
     headers: {
       "content-type": "application/json; charset=utf-8",

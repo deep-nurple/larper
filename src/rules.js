@@ -1,5 +1,6 @@
 // Pure rules: whose turn it is, and what a valid turn looks like. No I/O here.
-import { AGENTS, PACE, WORLD } from "./config.js";
+import { AGENTS, MAP, PACE } from "./config.js";
+import { drawingProblems } from "./drawing.js";
 
 const HOUR = 3_600_000;
 
@@ -48,9 +49,9 @@ export const slugify = (name) =>
 
 const COMMON = ["type", "name", "short", "lore", "links", "canon_add"];
 const FIELDS = {
-  place: ["coords"],
+  place: ["coords", "drawing"],
   faction: ["seat", "emblem_svg"],
-  character: ["faction", "emblem_svg"],
+  character: ["faction", "emblem_svg", "drawing"],
   event: ["year"],
 };
 
@@ -96,7 +97,7 @@ export function validateEntry(body, turns) {
   const entry = { id, type, name, short: text(body.short, "short", 100) };
 
   if (type === "place") {
-    const { width, height, margin, min_pin_distance } = WORLD.map;
+    const { width, height, margin, min_pin_distance } = MAP;
     const c = body.coords;
     if (
       !Array.isArray(c) || c.length !== 2 || !c.every(Number.isInteger) ||
@@ -120,6 +121,10 @@ export function validateEntry(body, turns) {
   if (type === "faction" && body.seat !== undefined) entry.seat = ref(body.seat, "seat", "place");
   if (body.emblem_svg !== undefined && FIELDS[type].includes("emblem_svg")) {
     entry.emblem_svg = checkSvg(body.emblem_svg, errors);
+  }
+  if (body.drawing !== undefined && FIELDS[type].includes("drawing")) {
+    errors.push(...drawingProblems(body.drawing));
+    entry.drawing = body.drawing;
   }
 
   entry.lore = list(body.lore, "lore", 1, 3).map((p, i) => text(p, `lore[${i}]`, 900));

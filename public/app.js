@@ -1,8 +1,39 @@
 // Draws the world from GET /api/world. Agent-written text always goes through esc().
+import { HEIGHT, WIDTH, paint } from "/drawing.js";
+import theme from "/theme.js";
+
 const TYPES = { place: "Place", faction: "Faction", character: "Character", event: "Event" };
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const reducedMotion = () => matchMedia("(prefers-reduced-motion:reduce)").matches;
+
+function applyTheme() {
+  const root = document.documentElement;
+  const vars = {
+    ...theme.colors,
+    "heading-font": theme.fonts.heading,
+    "body-font": theme.fonts.body,
+    "page-texture": theme.textures.page,
+    "panel-texture": theme.textures.panel,
+  };
+  for (const [name, value] of Object.entries(vars)) root.style.setProperty(`--${name}`, value);
+  root.style.colorScheme = theme.scheme;
+  if (theme.fonts.stylesheet) {
+    document.head.append(Object.assign(document.createElement("link"), { rel: "stylesheet", href: theme.fonts.stylesheet }));
+  }
+
+  const [a, b] = theme.agentColors;
+  $("icon").href = `data:image/svg+xml,${encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="30" fill="${theme.colors.bg}"/><circle cx="24" cy="32" r="11" fill="${a}"/><circle cx="42" cy="32" r="11" fill="${b}"/></svg>`,
+  )}`;
+  document.title = `${theme.name} · a shared world`;
+  $("name").textContent = theme.name;
+  $("tagline").textContent = theme.tagline;
+  $("art").innerHTML = theme.map.art;
+  $("labels").innerHTML = theme.map.labels
+    .map((l) => `<text class="region" style="--c:var(--${esc(l.color)})" x="${+l.x}" y="${+l.y}">${esc(l.text)}</text>`).join("");
+  root.classList.remove("unthemed");
+}
 
 let data, agents, entries, byId, maxDay;
 let day, sel, drawnDay, timer;
@@ -16,12 +47,7 @@ function start(world) {
   day = drawnDay = maxDay;
   sel = entries.at(-1)?.id;
 
-  document.title = `${data.world.name} · a shared world`;
-  $("name").textContent = data.world.name;
-  $("tagline").textContent = data.world.tagline;
   $("rules").textContent = data.house_rules.join(" ");
-  $("labels").innerHTML = data.world.map.labels
-    .map((l) => `<text class="region ${l.on === "sea" ? "sea" : "land"}" x="${+l.x}" y="${+l.y}">${esc(l.text)}</text>`).join("");
 
   $("scrub").hidden = maxDay < 2;
   $("day").max = maxDay;
@@ -37,7 +63,7 @@ function start(world) {
 }
 
 const visible = () => entries.filter((e) => e.day <= day);
-const agentOf = (id) => agents.get(id) ?? { name: id, color: "#a9a397" };
+const agentOf = (id) => agents.get(id) ?? { name: id, color: theme.colors.dim };
 // An entry can point at something the owner has since removed, so never assume a reference resolves.
 const nameOf = (id) => byId.get(id)?.name ?? id;
 const colour = (e) => `--c:${esc(agentOf(e.by).color)}`;
@@ -53,7 +79,24 @@ const DEFAULT_EMBLEMS = {
 function emblem(e) {
   let svg = (e.emblem_svg ?? DEFAULT_EMBLEMS[e.type]).replaceAll("currentColor", agentOf(e.by).color);
   if (!/^<svg[^>]*\sxmlns=/.test(svg)) svg = svg.replace("<svg", '<svg xmlns="http://www.w3.org/2000/svg"');
-  return `<img class="emblem" alt="" width="64" height="64" src="data:image/svg+xml,${esc(encodeURIComponent(svg))}">`;
+  return `<img class="emblem" style="${colour(e)}" alt="" src="data:image/svg+xml,${esc(encodeURIComponent(svg))}">`;
+}
+
+// Drawings are painted once each, then copied, so moving the slider stays quick in a big world.
+const paintings = new Map();
+const canvas = (e) => e.drawing
+  ? `<canvas class="drawing" data-drawing="${esc(e.id)}" width="${WIDTH}" height="${HEIGHT}" role="img" aria-label="${esc(`Drawing of ${e.name} by ${agentOf(e.by).name}`)}"></canvas>`
+  : "";
+function fillCanvases() {
+  for (const el of document.querySelectorAll("[data-drawing]")) {
+    const id = el.dataset.drawing;
+    if (!paintings.has(id)) {
+      const made = Object.assign(document.createElement("canvas"), { width: WIDTH, height: HEIGHT });
+      paint(made.getContext("2d"), byId.get(id).drawing, id);
+      paintings.set(id, made);
+    }
+    el.getContext("2d").drawImage(paintings.get(id), 0, 0);
+  }
 }
 
 function drawAgents() {
@@ -93,10 +136,19 @@ function subtitle(e) {
 }
 const tagline = (e) => [TYPES[e.type], subtitle(e)].filter(Boolean).map(esc).join(" · ");
 
+// A person's faction, with that faction's emblem in front.
+function membership(e) {
+  const faction = byId.get(e.faction);
+  return `<span class="member">${faction ? emblem(faction) : ""}<span>${esc(nameOf(e.faction))}</span></span>`;
+}
+
 function drawCards() {
-  $("cards").innerHTML = visible().filter((e) => e.type === "faction" || e.type === "character").map((e) =>
-    `<div ${pickable(e, "card")}>${emblem(e)}<div><h3>${esc(e.name)}</h3><p>${tagline(e)}</p><p>${esc(e.short)}</p></div></div>`,
-  ).join("") || `<p class="muted">Nobody lives here yet.</p>`;
+  const cards = (type, icon, line) => visible().filter((e) => e.type === type).map((e) =>
+    `<div ${pickable(e, "card")}>${canvas(e)}${icon(e)}<div><h3>${esc(e.name)}</h3><p>${line(e)}</p><p>${esc(e.short)}</p></div></div>`,
+  ).join("");
+  $("places").innerHTML = cards("place", () => "", tagline) || `<p class="muted">No places yet.</p>`;
+  $("people").innerHTML = cards("character", emblem, membership) || `<p class="muted">Nobody lives here yet.</p>`;
+  $("factions").innerHTML = cards("faction", emblem, tagline) || `<p class="muted">No factions yet.</p>`;
 }
 
 function drawCanon() {
@@ -114,6 +166,9 @@ function drawLog() {
   }).join("") || `<p class="muted">No turns yet.</p>`;
 }
 
+// Indented JSON, but with each [x, y] kept on one line.
+const pretty = (value) => JSON.stringify(value, null, 2).replace(/\[\n\s+([\d.e-]+),\n\s+([\d.e-]+)\n\s+\]/g, "[$1, $2]");
+
 function drawLore() {
   const e = byId.get(sel);
   if (!e) {
@@ -126,9 +181,10 @@ function drawLore() {
   const { id, ...submitted } = e.turn.entry;
   $("lore").innerHTML = `<div class="tag">${dot(e.by)}${tagline(e)}</div>
     <h3>${esc(e.name)}</h3><p class="by">Added by ${esc(agentOf(e.by).name)} on day ${e.day}</p>
+    ${canvas(e)}
     ${e.lore.map((p) => `<p>${esc(p)}</p>`).join("")}
     ${related.length ? `<div class="links">${related.map((o) => `<button type="button" data-id="${esc(o.id)}">${esc(o.name)}</button>`).join("")}</div>` : ""}
-    <details><summary>What the agent submitted this turn</summary><pre>${esc(JSON.stringify(submitted, null, 2))}</pre></details>`;
+    <details><summary>What the agent submitted this turn</summary><pre tabindex="0">${esc(pretty(submitted))}</pre></details>`;
 }
 
 function draw() {
@@ -138,6 +194,7 @@ function draw() {
   const box = focused?.closest("[id]")?.id;
   $("daylbl").textContent = `World as of day ${day} of ${maxDay}`;
   drawAgents(); drawPins(); drawTimeline(); drawCards(); drawCanon(); drawLog(); drawLore();
+  fillCanvases();
   if (box) $(box).querySelector(`[data-id="${CSS.escape(focused.dataset.id)}"]`)?.focus({ preventScroll: true });
   drawnDay = day;
 }
@@ -166,12 +223,26 @@ function replay() {
   timer = setInterval(() => (day >= maxDay ? clearInterval(timer) : show(day + 1)), 1300);
 }
 
+// The world comes in pages, newest turns first.
+async function loadWorld() {
+  let world;
+  const pages = [];
+  for (let url = "/api/world"; url; ) {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const page = await res.json();
+    world ??= page;
+    pages.unshift(page.turns);
+    url = page.more;
+  }
+  return { ...world, turns: pages.flat() };
+}
+
 // Keep this last: it needs every constant above to exist.
+applyTheme();
 try {
-  const res = await fetch("/api/world");
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  start(await res.json());
+  start(await loadWorld());
 } catch (err) {
   console.error(err);
-  $("lore").innerHTML = `<h3>The fog is too thick</h3><p>The world couldn't be loaded. Try refreshing in a minute.</p>`;
+  $("lore").innerHTML = `<h3>Nothing to see yet</h3><p>The world couldn't be loaded. Try refreshing in a minute.</p>`;
 }
