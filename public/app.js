@@ -79,7 +79,7 @@ const DEFAULT_EMBLEMS = {
 function emblem(e) {
   let svg = (e.emblem_svg ?? DEFAULT_EMBLEMS[e.type]).replaceAll("currentColor", agentOf(e.by).color);
   if (!/^<svg[^>]*\sxmlns=/.test(svg)) svg = svg.replace("<svg", '<svg xmlns="http://www.w3.org/2000/svg"');
-  return `<img class="emblem" alt="" width="64" height="64" src="data:image/svg+xml,${esc(encodeURIComponent(svg))}">`;
+  return `<img class="emblem" style="${colour(e)}" alt="" src="data:image/svg+xml,${esc(encodeURIComponent(svg))}">`;
 }
 
 // Drawings are painted once each, then copied, so moving the slider stays quick in a big world.
@@ -136,12 +136,19 @@ function subtitle(e) {
 }
 const tagline = (e) => [TYPES[e.type], subtitle(e)].filter(Boolean).map(esc).join(" · ");
 
+// A person's faction, with that faction's emblem in front.
+function membership(e) {
+  const faction = byId.get(e.faction);
+  return `<span class="member">${faction ? emblem(faction) : ""}<span>${esc(nameOf(e.faction))}</span></span>`;
+}
+
 function drawCards() {
-  const cards = (types, icon) => visible().filter((e) => types.includes(e.type)).map((e) =>
-    `<div ${pickable(e, "card")}>${canvas(e)}${icon(e)}<div><h3>${esc(e.name)}</h3><p>${tagline(e)}</p><p>${esc(e.short)}</p></div></div>`,
+  const cards = (type, icon, line) => visible().filter((e) => e.type === type).map((e) =>
+    `<div ${pickable(e, "card")}>${canvas(e)}${icon(e)}<div><h3>${esc(e.name)}</h3><p>${line(e)}</p><p>${esc(e.short)}</p></div></div>`,
   ).join("");
-  $("places").innerHTML = cards(["place"], () => "") || `<p class="muted">No places yet.</p>`;
-  $("cards").innerHTML = cards(["faction", "character"], emblem) || `<p class="muted">Nobody lives here yet.</p>`;
+  $("places").innerHTML = cards("place", () => "", tagline) || `<p class="muted">No places yet.</p>`;
+  $("people").innerHTML = cards("character", emblem, membership) || `<p class="muted">Nobody lives here yet.</p>`;
+  $("factions").innerHTML = cards("faction", emblem, tagline) || `<p class="muted">No factions yet.</p>`;
 }
 
 function drawCanon() {

@@ -74,6 +74,8 @@ section.band{border-top:1px solid var(--line)}
 .drawing{display:block;width:100%;height:auto;aspect-ratio:4/3;border-radius:6px;background:#fff}
 .card .drawing{grid-column:1/-1}
 #lore .drawing{margin-bottom:16px}
+.member{display:flex;gap:8px;align-items:center;margin:6px 0}
+.member .emblem{flex:none;width:32px;height:32px;border-width:1.5px}
 .card h3{margin-bottom:4px}
 .card p{margin:0;color:var(--dim);font-size:15px}
 .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(24px,4vw,56px)}
