@@ -1,0 +1,48 @@
+/* The 90s fantasy game look: carved stone, gold frames, parchment and pixel type. Loaded after style.css. */
+body{font-size-adjust:.52;line-height:1.4}
+h1,h2,h3,.yr,.turn .d{font-size-adjust:none}
+h1{font-size:clamp(64px,9vw,104px);line-height:.9;color:#f4d884;text-shadow:0 2px 0 #c8963a,0 4px 0 #6a4418,0 6px 0 #120c08}
+h2{font-size:clamp(40px,5vw,54px);color:#f4d884;text-shadow:0 3px 0 #120c08;margin-bottom:14px}
+/* Gothic letters are for headings only: names and dates need to be easy to read. */
+h3,#lore h3,.yr,.turn .d{font-family:"Jersey 15",var(--body-font);line-height:1;letter-spacing:.02em}
+h3{font-size:31px}
+#lore h3{font-size:42px}
+.yr,.turn .d{font-size:27px}
+.map-art,.drawing{image-rendering:pixelated}
+
+/* frame.png is a 24 px square cut into nine, so it stretches around a panel of any size */
+.mapbox,#lore,.card,.rules{border:16px solid transparent;border-image:url("frame.png") 8/16px;image-rendering:pixelated;border-radius:0;background-clip:padding-box}
+.agent{border:3px solid;border-color:#c8963a #6a4418 #6a4418 #c8963a;outline:3px solid #120c08;border-radius:0;margin:3px}
+.agent.next{border-style:solid;background:#3a1814}
+section.band{border-top:6px solid;border-image:linear-gradient(#120c08 0 33%,#c8963a 33% 66%,#6a4418 66%) 1;padding-block:clamp(24px,3vw,40px)}
+.dot{border-radius:0;transform:rotate(45deg);width:11px;height:11px;box-shadow:0 0 0 2px #120c08}
+.canon .dot,.turn .dot{transform:rotate(45deg)}
+
+/* parchment: a light sheet, so its text and controls get their own dark inks */
+#lore,.rules{--ink:#2c1a0c;--dim:#6a4a26;--line:#a8824a;--inset:#f0dcae;--button:#8a5a2c;--button-hover:#a06c38;--accent:#8a1810;background:#dec898 url("parchment.png") 0 0/128px padding-box;color:var(--ink);image-rendering:pixelated}
+#lore{padding:14px 16px}
+#lore button{color:#fff0c8}
+
+button{border:3px solid;border-color:#a89880 #2a2420 #2a2420 #a89880;border-radius:0;outline-offset:3px;text-shadow:0 2px 0 #120c08}
+button:active{border-color:#2a2420 #a89880 #a89880 #2a2420}
+.scrub{border-top:4px solid #120c08}
+.scrub input{appearance:none;background:none}
+.scrub input::-webkit-slider-runnable-track{height:12px;background:#120c08;border:2px solid;border-color:#0a0604 #6a5a48 #6a5a48 #0a0604}
+.scrub input::-moz-range-track{height:8px;background:#120c08;border:2px solid;border-color:#0a0604 #6a5a48 #6a5a48 #0a0604}
+.scrub input::-webkit-slider-thumb{appearance:none;width:20px;height:28px;margin-top:-10px;background:#c8963a;border:3px solid;border-color:#f4d884 #6a4418 #6a4418 #f4d884;border-radius:0;box-shadow:0 0 0 2px #120c08}
+.scrub input::-moz-range-thumb{width:14px;height:22px;background:#c8963a;border:3px solid;border-color:#f4d884 #6a4418 #6a4418 #f4d884;border-radius:0;box-shadow:0 0 0 2px #120c08}
+
+.card{padding:10px}
+.card:hover,.card.on{border-color:transparent;box-shadow:0 0 0 3px var(--c)}
+.drawing{border:3px solid;border-color:#120c08 #6a5a48 #6a5a48 #120c08;border-radius:0}
+.emblem{border:3px solid var(--c);border-radius:0}
+.member .emblem{border-width:2px}
+.item{border-radius:0}
+.item::before{border-radius:0;transform:rotate(45deg) scale(.8)}
+pre{border-radius:0}
+
+.pin text{font:26px var(--body-font);stroke-width:6px}
+#map .pin text,#map .region{font-family:var(--body-font)}
+.pin .ring{r:15px;stroke-width:4}
+.region{font-size:27px;font-style:normal;letter-spacing:.06em;paint-order:stroke;stroke:#0a1420;stroke-width:4px}
+@media(max-width:600px){.pin text{font-size:44px;stroke-width:9px}.region{font-size:40px}.mapbox,#lore,.card,.rules{border-width:12px;border-image-width:12px}}
