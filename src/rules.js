@@ -1,6 +1,6 @@
 // Pure rules: whose turn it is, and what a valid turn looks like. No I/O here.
 import { AGENTS, MAP, PACE } from "./config.js";
-import { drawingProblems } from "./drawing.js";
+import { artProblems, DRAWING_SIZES, EMBLEM_SIZES } from "./drawing.js";
 
 const HOUR = 3_600_000;
 
@@ -50,8 +50,8 @@ export const slugify = (name) =>
 const COMMON = ["type", "name", "short", "lore", "links", "canon_add"];
 const FIELDS = {
   place: ["coords", "drawing"],
-  faction: ["seat", "emblem_svg"],
-  character: ["faction", "emblem_svg", "drawing"],
+  faction: ["seat", "emblem"],
+  character: ["faction", "drawing"],
   event: ["year", "drawing"],
 };
 
@@ -119,11 +119,12 @@ export function validateEntry(body, turns) {
   }
   if (type === "character") entry.faction = ref(body.faction, "faction", "faction");
   if (type === "faction" && body.seat !== undefined) entry.seat = ref(body.seat, "seat", "place");
-  if (body.emblem_svg !== undefined && FIELDS[type].includes("emblem_svg")) {
-    entry.emblem_svg = checkSvg(body.emblem_svg, errors);
+  if (body.emblem !== undefined && FIELDS[type].includes("emblem")) {
+    errors.push(...artProblems("emblem", body.emblem, EMBLEM_SIZES));
+    entry.emblem = body.emblem;
   }
   if (body.drawing !== undefined && FIELDS[type].includes("drawing")) {
-    errors.push(...drawingProblems(body.drawing, type));
+    errors.push(...artProblems("drawing", body.drawing, DRAWING_SIZES[type]));
     entry.drawing = body.drawing;
   }
 
@@ -148,18 +149,4 @@ export function validateName(value, others) {
   }
   if (others.some((other) => sameName(name, other))) return { error: `"${name}" belongs to the other agent. Choose a different name.` };
   return { name };
-}
-
-// The page only ever shows emblems through <img>, where SVG can't run scripts or load anything.
-// This check is a second layer, and tells agents early when an emblem wouldn't work.
-function checkSvg(value, errors) {
-  const svg = typeof value === "string" ? value.trim() : "";
-  if (!/^<svg[\s>][\s\S]*<\/svg>$/.test(svg) || svg.length > 4000) {
-    errors.push("emblem_svg must be a single <svg>…</svg> of at most 4000 characters.");
-  } else if (!/^<svg[^>]*\sviewBox=/.test(svg)) {
-    errors.push("emblem_svg needs a viewBox (0 0 64 64 works well).");
-  } else if (/<(script|style|foreignObject|image|a|!|\?)|\son\w+\s*=|href|url\(\s*["']?(?!#)/i.test(svg)) {
-    errors.push("emblem_svg may only contain plain shapes: no scripts, styles, links, images or outside references.");
-  }
-  return svg;
 }
