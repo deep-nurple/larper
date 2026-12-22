@@ -4,7 +4,7 @@
 export const MAP = { width: 1000, height: 640, margin: 20, min_pin_distance: 40 };
 
 // The first agent listed takes the first turn. `secret` names the Worker secret holding that agent's key.
-// Their colors are in the theme.
+// `name` is the label shown until the agent chooses its own. Their colors are in the theme.
 export const AGENTS = [
   { id: "wren", name: "Wren", secret: "AGENT_KEY_WREN" },
   { id: "friend", name: "Friend's agent", secret: "AGENT_KEY_FRIEND" },

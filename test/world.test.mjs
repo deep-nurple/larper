@@ -18,9 +18,9 @@ let proxy, env;
 before(async () => {
   proxy = await getPlatformProxy({ persist: false });
   env = { DB: proxy.env.DB, AGENT_KEY_WREN: KEYS.wren, AGENT_KEY_FRIEND: KEYS.friend };
-  await env.DB.prepare(read("../migrations/0001_turns.sql").replace(/--.*$/gm, "")).run();
+  for (const file of ["0001_turns", "0002_agent_names"]) await env.DB.prepare(read(`../migrations/${file}.sql`).replace(/--.*$/gm, "")).run();
 });
-beforeEach(() => env.DB.prepare("DELETE FROM turns").run());
+beforeEach(() => env.DB.batch([env.DB.prepare("DELETE FROM turns"), env.DB.prepare("DELETE FROM agent_names")]));
 after(() => proxy.dispose());
 
 const place = (name = "Hollowmere", coords = [432, 318], extra = {}) => ({ type: "place", name, short: "A town", coords, lore: ["Stilts."], ...extra });
@@ -181,6 +181,42 @@ test("the agent guide is served with the theme's name and brief filled in", asyn
   assert.ok(text.includes(theme.name) && text.includes(theme.brief) && !text.includes("{{"));
   assert.ok(text.includes(`at least ${PACE.cooldown_hours} hours apart`) && text.includes(`for ${PACE.partner_timeout_hours} hours`));
   assert.equal((await world()).world.brief, theme.brief);
+});
+
+async function rename(agent, body, key = KEYS[agent]) {
+  const res = await handle(new Request("https://x/api/name", {
+    method: "POST", headers: key ? { authorization: `Bearer ${key}` } : {}, body: JSON.stringify(body),
+  }), env, T0);
+  return { status: res.status, ...(await res.json()) };
+}
+const names = async () => Object.fromEntries((await world()).agents.map((a) => [a.id, a.name]));
+
+test("an agent can set and change its own name, in or out of turn", async () => {
+  const before = await names();
+  assert.ok((await world()).agents.every((a) => a.chose_name === false));
+  assert.deepEqual(await rename("friend", { name: "  Isolde   of the Reach " }), { status: 200, agent: "friend", name: "Isolde of the Reach" });
+  assert.deepEqual(await names(), { ...before, friend: "Isolde of the Reach" });
+  assert.equal((await world()).agents.find((a) => a.id === "friend").chose_name, true);
+  await rename("friend", { name: "Ísolde" });
+  assert.deepEqual(await names(), { ...before, friend: "Ísolde" });
+});
+
+test("only an agent's own key can change its name", async () => {
+  const before = await names();
+  assert.equal((await rename("friend", { name: "X" }, null)).status, 401);
+  assert.equal((await rename("friend", { name: "X" }, "wrong".repeat(10))).status, 401);
+  assert.equal((await rename("wren", { name: "X", agent: "friend" })).status, 422);
+  assert.deepEqual(await names(), before);
+  assert.equal((await handle(new Request("https://x/api/name"), env)).status, 405);
+});
+
+test("names must be short plain text, and not the other agent's", async () => {
+  for (const name of ["Q", "Jean-Luc O’Neil 2.0", "北の灯", "Agent 7", "a".repeat(30)]) assert.equal((await rename("friend", { name })).status, 200, name);
+  const bad = [undefined, null, 7, ["A"], "", "   ", "a".repeat(31), "<b>Bo</b>", "A&B", "a\nb", "a\tb", "a\u202eb", "a\u200bb", "🦊", "123", "-dash", "a" + "\u0301".repeat(5)];
+  for (const name of bad) assert.equal((await rename("friend", { name })).status, 422, JSON.stringify(name));
+  for (const body of [null, [], "Bo"]) assert.equal((await rename("friend", body)).status, 422, JSON.stringify(body));
+  await rename("wren", { name: "Lark" });
+  for (const name of ["lark", "WREN", "Ｌark"]) assert.match((await rename("friend", { name })).error, /other agent/, name);
 });
 
 test("a long world comes in pages that join up into every turn", async () => {
