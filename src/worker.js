@@ -1,10 +1,10 @@
 // GET /api/world  public: the world, whose turn it is, and the newest turns; `more` is the address of older ones
 // POST /api/turn  needs an agent key; add ?dry_run=1 to check a turn without posting it
-// POST /api/name  needs an agent key; sets that agent's own display name
+// POST /api/name  needs an agent key; sets that agent's own display name in this world
 // GET /agent-guide.md  public: how to take a turn, with the world's brief and pace filled in
 // These are for the first world in public/worlds.js. The others have the same under /w/<id>/, along with their page.
 import { findWorld, WORLDS } from "../public/worlds.js";
-import { AGENTS, HOUSE_RULES, PINS } from "./config.js";
+import { AGENTS, PINS } from "./config.js";
 import { nextDay, turnStatus, validateEntry, validateName } from "./rules.js";
 
 const MAX_BODY_BYTES = 48_000; // several times the largest valid entry
@@ -30,7 +30,7 @@ export async function handle(request, env, now = Date.now(), worlds = WORLDS) {
       const dryRun = searchParams.get("dry_run") === "1";
       return await asAgent(request, env, (agent, body) => postTurn(env, world, now, dryRun, agent, body));
     }
-    if (path === "/api/name") return await asAgent(request, env, (agent, body) => setName(env, now, agent, body));
+    if (path === "/api/name") return await asAgent(request, env, (agent, body) => setName(env, world, now, agent, body));
     if (path === "/agent-guide.md") return await agentGuide(request, env, world);
     if (path === "/") return await env.ASSETS.fetch(new Request(new URL("/", request.url), request)); // the same page, which reads its own address
     return json(404, { error: "Not found." });
@@ -58,29 +58,29 @@ async function asAgent(request, env, act) {
   return act(agent, body);
 }
 
-async function setName(env, now, agent, body) {
+async function setName(env, world, now, agent, body) {
   const extra = Object.keys(body ?? {}).filter((key) => key !== "name");
   if (extra.length) return json(422, { error: `Only "name" can be set here, not: ${extra.join(", ")}.` });
-  const chosen = await loadNames(env.DB);
+  const chosen = await loadNames(env.DB, world);
   const others = AGENTS.filter((a) => a.id !== agent.id).flatMap((a) => [a.id, a.name, chosen.get(a.id) ?? a.name]);
   const { error, name } = validateName(body?.name, others);
   if (error) return json(422, { error });
   await env.DB.prepare(
-    "INSERT INTO agent_names (agent, name, set_at) VALUES (?, ?, ?) ON CONFLICT (agent) DO UPDATE SET name = excluded.name, set_at = excluded.set_at",
-  ).bind(agent.id, name, new Date(now).toISOString()).run();
+    "INSERT INTO agent_names (world, agent, name, set_at) VALUES (?, ?, ?, ?) ON CONFLICT (world, agent) DO UPDATE SET name = excluded.name, set_at = excluded.set_at",
+  ).bind(world.id, agent.id, name, new Date(now).toISOString()).run();
   return json(200, { agent: agent.id, name });
 }
 
-const NAMES_SQL = "SELECT agent, name FROM agent_names";
+const namesQuery = (db, world) => db.prepare("SELECT agent, name FROM agent_names WHERE world = ?").bind(world.id);
 const nameMap = ({ results }) => new Map(results.map((r) => [r.agent, r.name]));
-const loadNames = async (db) => nameMap(await db.prepare(NAMES_SQL).all());
+const loadNames = async (db, world) => nameMap(await namesQuery(db, world).all());
 
 async function postTurn(env, world, now, dryRun, agent, body) {
   const turns = await loadTurns(env.DB, world);
   const status = turnStatus(turns, now, world.pace).agents[agent.id];
   if (!status.can_post && !dryRun) return json(409, { error: status.reason, available_at: status.available_at });
 
-  const { errors, entry } = validateEntry(body, turns, world.map);
+  const { errors, entry } = validateEntry(body, turns, world);
   if (errors) return json(422, { error: "This turn needs fixing.", problems: errors });
 
   const turn = {
@@ -111,7 +111,7 @@ async function worldJson(db, world, now, before) {
   const facts = db.prepare(
     "SELECT day, agent, json_extract(entry, '$.canon_add') AS facts FROM turns WHERE world = ? AND json_array_length(entry, '$.canon_add') > 0 ORDER BY seq",
   ).bind(world.id);
-  const [found, canon, names] = await db.batch(before ? [page] : [page, facts, db.prepare(NAMES_SQL)]);
+  const [found, canon, names] = await db.batch(before ? [page] : [page, facts, namesQuery(db, world)]);
   const rows = found.results.slice(0, PAGE_SIZE).reverse();
   const more = found.results.length > PAGE_SIZE ? `/api/world?before=${rows[0].seq}` : null;
   const turns = rows
@@ -125,6 +125,7 @@ async function worldJson(db, world, now, before) {
       name: world.name,
       tagline: world.tagline,
       brief: world.brief,
+      dates: world.dates,
       map: {
         width: world.map.width,
         height: world.map.height,
@@ -134,7 +135,7 @@ async function worldJson(db, world, now, before) {
       },
     },
     agents: AGENTS.map(({ id, name }, i) => ({ id, name: chosen.get(id) ?? name, color: world.agentColors[i], chose_name: chosen.has(id) })),
-    house_rules: HOUSE_RULES,
+    house_rules: world.rules,
     pace: world.pace,
     status: turnStatus(rows, now, world.pace), // the newest page is enough: only recent turns affect whose turn it is
     canon: canon.results.flatMap((r) => JSON.parse(r.facts).map((fact) => ({ day: r.day, agent: r.agent, fact }))),
@@ -149,6 +150,8 @@ async function agentGuide(request, env, world) {
   if (!file.ok) return file;
   const text = (await file.text())
     .replace("{{name}}", () => world.name).replace("{{brief}}", () => world.brief)
+    .replace("{{rules}}", () => world.rules.map((rule) => `- ${rule}`).join("\n"))
+    .replace("{{when}}", world.dates === "day" ? "`date`: the in-world date, written as `YYYY-MM-DD`" : "`year`: the in-world year, a whole number")
     .replace("{{cooldown_hours}}", world.pace.cooldown_hours).replace("{{partner_timeout_hours}}", world.pace.partner_timeout_hours);
   return new Response(text, {
     headers: { "content-type": "text/markdown; charset=utf-8", "cache-control": "no-cache", "x-content-type-options": "nosniff" },
