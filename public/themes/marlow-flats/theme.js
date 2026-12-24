@@ -47,7 +47,7 @@ Some people have a cell phone, usually a Nokia brick, and plenty don't. Some hom
       "A railroad runs from (0, 660) through (640, 550) and (770, 365) to (1250, 301). " +
       "Subdivisions with curving streets are at x 850-985, y 420-510 and x 760-985, y 530-610. " +
       "The closed air base is in the northeast corner, x 1006-1250, y 0-168, behind a line of woods, with one road in from the south at x=1125. " +
-      "A radio tower with a small building at its foot stands in open ground north of downtown at (770, 264), with a short drive east to the road at x=836. " +
+      "A radio station with a tall red and white tower stands southwest of downtown: the tower at (526, 690), the station building and parking lot at (586, 680), with a drive east to the road at x=641. " +
       "The rest is farmland and open ground with scattered houses and barns, mostly along the roads. " +
       "Buildings drawn on the map have no names, so any of them can become a place.",
     labels: [
