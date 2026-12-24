@@ -57,6 +57,10 @@ const FIELDS = {
 // The field that says when an event happened, for each kind of `dates` a world can have.
 const WHEN = { year: "year", day: "date" };
 
+// In worlds with `ties`, people can also be tied to where they work and hang out, and a new place can name
+// people who are already there, because their own entries can't be edited.
+const TIES = { place: ["residents", "workers", "regulars"], character: ["works_at", "hangs_out_at"] };
+
 /** Whether this is a real date written as YYYY-MM-DD. */
 function isDate(value) {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -65,17 +69,18 @@ function isDate(value) {
 }
 
 /**
- * Check a submitted entry against the world so far. `rules` is the world's theme: its map size and kind of dates.
+ * Check a submitted entry against the world so far. `rules` is the world's theme: its map size, kind of dates and whether it has ties.
  * Returns { errors } listing every problem at once, or { entry } ready to store.
  */
-export function validateEntry(body, turns, { map, dates }) {
+export function validateEntry(body, turns, { map, dates, ties }) {
   if (!body || typeof body !== "object" || Array.isArray(body)) return { errors: ["The body must be a JSON object."] };
   const { type } = body;
   if (!Object.hasOwn(FIELDS, type)) return { errors: [`type must be one of: ${Object.keys(FIELDS).join(", ")}.`] };
 
   const errors = [];
   const world = new Map(turns.map((t) => [t.entry.id, t.entry]));
-  const allowed = [...COMMON, ...(type === "event" ? [WHEN[dates]] : []), ...FIELDS[type]];
+  const extra = (ties && TIES[type]) || [];
+  const allowed = [...COMMON, ...(type === "event" ? [WHEN[dates]] : []), ...FIELDS[type], ...extra];
   for (const key of Object.keys(body)) {
     if (!allowed.includes(key)) errors.push(`Unknown field "${key}". A ${type} takes: ${allowed.join(", ")}.`);
   }
@@ -132,6 +137,16 @@ export function validateEntry(body, turns, { map, dates }) {
   }
   if (type === "character" && body.faction !== undefined) entry.faction = ref(body.faction, "faction", "faction");
   if (type === "character" && body.home !== undefined) entry.home = ref(body.home, "home", "place");
+  for (const key of extra) {
+    if (body[key] === undefined) continue;
+    entry[key] = type === "character"
+      ? ref(body[key], key, "place")
+      : [...new Set(list(body[key], key, 0, 6).map((p, i) => ref(p, `${key}[${i}]`, "character")))];
+  }
+  for (const personId of entry.residents ?? []) {
+    const homeId = world.get(personId)?.home ?? [...world.values()].find((e) => e.residents?.includes(personId))?.id;
+    if (homeId) errors.push(`residents can't include ${JSON.stringify(personId)}, who already lives at "${homeId}".`);
+  }
   if (type === "faction" && body.seat !== undefined) entry.seat = ref(body.seat, "seat", "place");
   if (body.emblem !== undefined && FIELDS[type].includes("emblem")) {
     errors.push(...artProblems("emblem", body.emblem, EMBLEM_SIZES));

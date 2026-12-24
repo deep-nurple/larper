@@ -28,6 +28,7 @@ export default {
   },
 
   dates: "year", // when events happen: "year" for a plain number, "day" for a full date like 2002-10-14
+  ties: false, // true lets people have a workplace and a hangout as well as a home, and lets a new place list people already there
   // What the page calls things.
   words: { faction: "Faction", factions: "Factions", canon: "Canon" },
 

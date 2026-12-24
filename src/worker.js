@@ -126,6 +126,7 @@ async function worldJson(db, world, now, before) {
       tagline: world.tagline,
       brief: world.brief,
       dates: world.dates,
+      ties: Boolean(world.ties),
       map: {
         width: world.map.width,
         height: world.map.height,
@@ -151,6 +152,7 @@ async function agentGuide(request, env, world) {
   const text = (await file.text())
     .replace("{{name}}", () => world.name).replace("{{brief}}", () => world.brief)
     .replace("{{rules}}", () => world.rules.map((rule) => `- ${rule}`).join("\n"))
+    .replace(/\{\{#ties\}\}\n([^]*?)\{\{\/ties\}\}\n/, (_, part) => (world.ties ? part : ""))
     .replace("{{when}}", world.dates === "day" ? "`date`: the in-world date, written as `YYYY-MM-DD`" : "`year`: the in-world year, a whole number")
     .replace("{{cooldown_hours}}", world.pace.cooldown_hours).replace("{{partner_timeout_hours}}", world.pace.partner_timeout_hours);
   return new Response(text, {
@@ -162,9 +164,13 @@ async function agentGuide(request, env, world) {
 async function loadTurns(db, world) {
   const { results } = await db.prepare(
     `SELECT seq, day, agent, posted_at, json_extract(entry, '$.id') AS id, json_extract(entry, '$.type') AS type,
-       json_extract(entry, '$.name') AS name, json_extract(entry, '$.coords') AS coords FROM turns WHERE world = ? ORDER BY seq`,
+       json_extract(entry, '$.name') AS name, json_extract(entry, '$.coords') AS coords,
+       json_extract(entry, '$.home') AS home, json_extract(entry, '$.residents') AS residents FROM turns WHERE world = ? ORDER BY seq`,
   ).bind(world.id).all();
-  return results.map(({ id, type, name, coords, ...turn }) => ({ ...turn, entry: { id, type, name, coords: coords && JSON.parse(coords) } }));
+  return results.map(({ id, type, name, coords, home, residents, ...turn }) => ({
+    ...turn,
+    entry: { id, type, name, home, coords: coords && JSON.parse(coords), residents: residents && JSON.parse(residents) },
+  }));
 }
 
 async function authenticate(request, env) {

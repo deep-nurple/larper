@@ -99,6 +99,33 @@ test("worlds share agents, but nothing else", async () => {
   for (const path of ["/w/", "/w/nowhere/", "/w/nowhere/api/world", "/w/other/style.css", "/w/other/../../x"]) assert.equal((await get(path))[0], 404, path);
 });
 
+test("a world can tie people to places, from either side", async () => {
+  const there = { base: "/w/marlow-flats" };
+  const later = (hours) => ({ ...there, hours });
+  const person = (name, extra) => ({ type: "character", name, short: "p", lore: ["p"], ...extra });
+  assert.equal((await post("wren", place("Lanes", [300, 300]), there)).status, 201);
+  assert.equal((await post("friend", person("Pat", { works_at: "lanes", hangs_out_at: "lanes" }), later(1))).status, 201);
+  assert.match((await post("wren", person("Sam", { works_at: "pat" }), { ...there, query: "?dry_run=1" })).problems.join(), /works_at must be the id of an existing place/);
+
+  const glen = (extra, options) => post("wren", place("Glen", [600, 300], extra), options);
+  const check = async (extra) => (await glen(extra, { ...there, query: "?dry_run=1" })).problems.join();
+  assert.match(await check({ residents: ["lanes"] }), /residents\[0\] must be the id of an existing character/);
+  assert.match(await check({ regulars: ["ghost"] }), /regulars\[0\]/);
+  assert.match(await check({ workers: "pat" }), /workers must be a list/);
+  const { turn } = await glen({ residents: ["pat", "pat"], workers: [] }, later(3));
+  assert.deepEqual([turn.entry.residents, turn.entry.workers, turn.entry.regulars], [["pat"], [], undefined]);
+
+  const elsewhere = place("Court", [900, 300], { residents: ["pat"] });
+  assert.match((await post("friend", elsewhere, { ...there, query: "?dry_run=1" })).problems.join(), /already lives at "glen"/);
+  assert.equal((await post("friend", { ...elsewhere, residents: [], workers: ["pat"] }, later(5))).status, 201, "a second job is fine");
+  await post("wren", person("Lee", { home: "glen" }), later(7));
+  assert.match((await post("friend", { ...elsewhere, name: "Annex", coords: [1100, 300], residents: ["lee"] }, { ...there, query: "?dry_run=1" })).problems.join(), /already lives at "glen"/);
+
+  for (const entry of [person("Kit", { works_at: "x" }), place("Nook", [100, 100], { residents: [] })]) {
+    assert.match((await post("wren", entry, { query: "?dry_run=1" })).problems.join(), /Unknown field/, "Vessmark has none of this");
+  }
+});
+
 test("a world can use full dates for its events", async () => {
   const there = { base: "/w/marlow-flats", query: "?dry_run=1" };
   const event = (extra) => ({ type: "event", name: "Homecoming", short: "e", lore: ["e"], ...extra });
@@ -270,10 +297,12 @@ test("the agent guide is served with the theme's name and brief filled in", asyn
   assert.ok(text.includes(`at least ${PACE.cooldown_hours} hours apart`) && text.includes(`for ${PACE.partner_timeout_hours} hours`));
   assert.equal((await world()).world.brief, theme.brief);
   assert.ok(theme.rules.every((rule) => text.includes(rule)) && text.includes("`year`"));
+  assert.ok(!text.includes("{{") && !text.includes("works_at"));
   for (const w of WORLDS.slice(1)) {
     const guide = await (await handle(new Request(`https://x/w/${w.id}/agent-guide.md`), { ...env, ASSETS })).text();
     assert.ok(guide.includes(w.brief) && w.rules.every((rule) => guide.includes(rule)) && !guide.includes("{{"), w.id);
     assert.equal(guide.includes("`YYYY-MM-DD`"), w.dates === "day");
+    assert.equal(guide.includes("`works_at`"), Boolean(w.ties));
   }
 });
 

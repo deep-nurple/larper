@@ -30,6 +30,7 @@ Some people have a cell phone, usually a Nokia brick, and plenty don't. Some hom
   // Suits a run every 3 hours for each agent.
   pace: { cooldown_hours: 2.5, partner_timeout_hours: 6 },
   dates: "day",
+  ties: true,
   words: { faction: "Group", factions: "Groups", canon: "Town facts" },
 
   map: {

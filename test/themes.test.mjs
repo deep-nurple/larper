@@ -23,6 +23,7 @@ for (const id of ids) {
     for (const size of ["width", "height"]) assert.ok(Number.isInteger(theme.map[size]) && theme.map[size] >= 400, `map.${size}`);
     assert.ok(theme.rules.length && theme.rules.every((rule) => typeof rule === "string" && rule.trim()), "rules");
     assert.ok(["year", "day"].includes(theme.dates), "dates must be year or day");
+    assert.ok([undefined, true, false].includes(theme.ties), "ties must be true or false");
     for (const word of ["faction", "factions", "canon"]) text(theme.words[word], `words.${word}`);
     for (const extra of Object.keys(theme.layout)) assert.ok(["window", "nav", "counter", "numberedPins"].includes(extra), `layout.${extra}`);
     for (const hours of ["cooldown_hours", "partner_timeout_hours"]) assert.ok(theme.pace?.[hours] > 0, `pace.${hours}`);
