@@ -1,11 +1,11 @@
 // Pure rules: whose turn it is, and what a valid turn looks like. No I/O here.
-import { AGENTS, MAP, PACE } from "./config.js";
+import { AGENTS, PINS } from "./config.js";
 import { artProblems, DRAWING_SIZES, EMBLEM_SIZES } from "./drawing.js";
 
 const HOUR = 3_600_000;
 
-/** Work out who may post, and when. `turns` is oldest first. */
-export function turnStatus(turns, now) {
+/** Work out who may post, and when. `turns` is oldest first, and `pace` is the world's. */
+export function turnStatus(turns, now, pace) {
   const last = turns.at(-1);
   const agents = {};
   for (const { id } of AGENTS) {
@@ -21,9 +21,9 @@ export function turnStatus(turns, now) {
     const mine = turns.findLast((t) => t.agent === id);
     const wentLast = last.agent === id;
     const at = wentLast
-      ? Date.parse(last.posted_at) + PACE.partner_timeout_hours * HOUR
+      ? Date.parse(last.posted_at) + pace.partner_timeout_hours * HOUR
       : mine
-        ? Date.parse(mine.posted_at) + PACE.cooldown_hours * HOUR
+        ? Date.parse(mine.posted_at) + pace.cooldown_hours * HOUR
         : 0;
     const can = now >= at;
     agents[id] = {
@@ -56,10 +56,10 @@ const FIELDS = {
 };
 
 /**
- * Check a submitted entry against the world so far.
+ * Check a submitted entry against the world so far. `map` gives the size of its map.
  * Returns { errors } listing every problem at once, or { entry } ready to store.
  */
-export function validateEntry(body, turns) {
+export function validateEntry(body, turns, map) {
   if (!body || typeof body !== "object" || Array.isArray(body)) return { errors: ["The body must be a JSON object."] };
   const { type } = body;
   if (!Object.hasOwn(FIELDS, type)) return { errors: [`type must be one of: ${Object.keys(FIELDS).join(", ")}.`] };
@@ -97,7 +97,8 @@ export function validateEntry(body, turns) {
   const entry = { id, type, name, short: text(body.short, "short", 100) };
 
   if (type === "place") {
-    const { width, height, margin, min_pin_distance } = MAP;
+    const { width, height } = map;
+    const { margin, min_pin_distance } = PINS;
     const c = body.coords;
     if (
       !Array.isArray(c) || c.length !== 2 || !c.every(Number.isInteger) ||
