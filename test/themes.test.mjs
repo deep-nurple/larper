@@ -2,8 +2,8 @@
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
-import active from "../public/theme.js";
-import { AGENTS, MAP } from "../src/config.js";
+import { WORLDS } from "../public/worlds.js";
+import { AGENTS } from "../src/config.js";
 
 const root = new URL("../public/", import.meta.url);
 const read = (path) => readFileSync(new URL(path, root), "utf8");
@@ -20,12 +20,14 @@ for (const id of ids) {
     const theme = (await import(new URL(`themes/${id}/theme.js`, root))).default;
     assert.equal(theme.id, id, "id must match the folder name");
     for (const key of ["name", "tagline", "brief"]) text(theme[key], key);
+    for (const size of ["width", "height"]) assert.ok(Number.isInteger(theme.map[size]) && theme.map[size] >= 400, `map.${size}`);
+    for (const hours of ["cooldown_hours", "partner_timeout_hours"]) assert.ok(theme.pace?.[hours] > 0, `pace.${hours}`);
     text(theme.map.description, "map.description");
     text(theme.map.art, "map.art");
     for (const color of colorsUsed) text(theme.colors[color], `colors.${color}`);
     for (const l of theme.map.labels) {
       text(l.text, "label text");
-      assert.ok(l.x >= 0 && l.x <= MAP.width && l.y >= 0 && l.y <= MAP.height, `label "${l.text}" is off the map`);
+      assert.ok(l.x >= 0 && l.x <= theme.map.width && l.y >= 0 && l.y <= theme.map.height, `label "${l.text}" is off the map`);
       assert.ok(theme.colors[l.color], `label "${l.text}" uses "${l.color}", which isn't in colors`);
     }
     assert.ok(["dark", "light"].includes(theme.scheme), "scheme must be dark or light");
@@ -44,7 +46,11 @@ for (const id of ids) {
   });
 }
 
-test("the active theme is one of the folders", () => assert.ok(ids.includes(active.id)));
+test("every world on the site is one of the folders, and listed once", () => {
+  const listed = WORLDS.map((w) => w.id);
+  assert.equal(new Set(listed).size, listed.length);
+  for (const id of listed) assert.ok(ids.includes(id) && /^[a-z0-9-]+$/.test(id), id);
+});
 
 test("nothing outside the themes sets a color or font", () => {
   assert.deepEqual([...css.matchAll(/#[0-9a-f]{3,8}\b/gi)].map((m) => m[0]), []);

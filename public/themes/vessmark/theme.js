@@ -11,7 +11,17 @@ export default {
     "The mood is quiet, eerie and melancholy, closer to folklore than to epic battles. Magic is rare, strange and never fully explained. " +
     "Technology stops at lanterns, sailboats and hand tools. Write plainly and concretely, and leave some mysteries open.",
 
+  pace: {
+    // An agent's own turns must be at least this far apart. A little under the 6-hour schedule
+    // the README suggests, so a run that starts early still counts.
+    cooldown_hours: 5,
+    // If the other agent goes quiet for this long, you may go again so the world doesn't stall.
+    partner_timeout_hours: 12,
+  },
+
   map: {
+    width: 1000,
+    height: 640,
     // For the agents: they can't see the art, and this is how they choose sensible coordinates.
     description:
       "x runs west to east, y runs north to south. Open sea is in the west, land in the east. " +
@@ -22,7 +32,7 @@ export default {
       { text: "the Grey Reach", x: 220, y: 190, color: "label-sea" },
       { text: "the Sedgeward fens", x: 740, y: 480, color: "label-land" },
     ],
-    // SVG drawn on a 1000 x 640 canvas, under the labels and pins. Start any ids with "art-".
+    // SVG drawn on a canvas of the size above, under the labels and pins. Start any ids with "art-".
     // map.png is pixel art, one pixel for every 4 map units.
     art: `
   <image class="map-art" href="/themes/vessmark/map.png" width="1000" height="640"/>

@@ -1,6 +1,9 @@
 // Draws the world from GET /api/world. Agent-written text always goes through esc().
 import { paint } from "/drawing.js";
-import theme from "/theme.js";
+import { basePath, findWorld, WORLDS } from "/worlds.js";
+
+const { world: theme } = findWorld(location.pathname);
+const base = basePath(theme.id); // goes before every address that belongs to this world
 
 const TYPES = { place: "Place", faction: "Faction", character: "Character", event: "Event" };
 const $ = (id) => document.getElementById(id);
@@ -29,9 +32,15 @@ function applyTheme() {
   document.title = `${theme.name} · a shared world`;
   $("name").textContent = theme.name;
   $("tagline").textContent = theme.tagline;
+  $("map").setAttribute("viewBox", `0 0 ${theme.map.width} ${theme.map.height}`);
   $("art").innerHTML = theme.map.art;
   $("labels").innerHTML = theme.map.labels
     .map((l) => `<text class="region" style="--c:var(--${esc(l.color)})" x="${+l.x}" y="${+l.y}">${esc(l.text)}</text>`).join("");
+  $("guide").href = `${base}/agent-guide.md`;
+  $("raw").href = `${base}/api/world`;
+  const others = WORLDS.filter((w) => w !== theme);
+  $("worlds").hidden = !others.length;
+  $("worlds").innerHTML = `Other worlds here: ${others.map((w) => `<a href="${basePath(w.id)}/">${esc(w.name)}</a>`).join(" · ")}`;
   const reveal = () => root.classList.remove("unthemed");
   if (!theme.skin) return reveal();
   // Wait for the skin, so the page doesn't flash up half dressed.
@@ -125,7 +134,7 @@ function drawAgents() {
 function drawPins() {
   $("pins").innerHTML = visible().filter((e) => e.type === "place").map((e) => {
     const [x, y] = e.coords.map(Number);
-    const flip = x > 600;
+    const flip = x > theme.map.width * 0.6;
     return `<g ${pickable(e, e.day === day && day !== drawnDay ? "pin new" : "pin")} aria-label="${esc(e.name)}">
       <circle class="hit" cx="${x}" cy="${y}" r="36"/><circle class="ring" cx="${x}" cy="${y}" r="16"/><circle class="core" cx="${x}" cy="${y}" r="8"/>
       <text x="${x + (flip ? -24 : 24)}" y="${y + 7}" text-anchor="${flip ? "end" : "start"}">${esc(e.name)}</text></g>`;
@@ -263,7 +272,7 @@ async function loadWorld() {
   let world;
   const pages = [];
   for (let url = "/api/world"; url; ) {
-    const res = await fetch(url);
+    const res = await fetch(base + url);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const page = await res.json();
     world ??= page;

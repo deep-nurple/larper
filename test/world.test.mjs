@@ -4,36 +4,49 @@ import { existsSync, readFileSync } from "node:fs";
 import { after, before, beforeEach, test } from "node:test";
 import { getPlatformProxy } from "wrangler";
 import { paint } from "../public/drawing.js";
-import theme from "../public/theme.js";
-import { PACE } from "../src/config.js";
+import { WORLDS } from "../public/worlds.js";
 import { MAX_COLORS } from "../src/drawing.js";
 import { handle } from "../src/worker.js";
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 const KEYS = { wren: "p".repeat(40), friend: "f".repeat(40) };
+const theme = WORLDS[0];
+const PACE = theme.pace;
 const T0 = Date.parse("2026-01-01T09:00:00Z");
 const HOUR = 3_600_000;
-let proxy, env;
+const OLD_ENTRY = JSON.stringify({ id: "it-s-old", type: "event", name: "It's old", short: "“o”", year: 1, lore: ["o\n; --"], links: [], canon_add: ["Old."] });
+let proxy, env, moved;
+
+async function migrate(...files) {
+  for (const file of files) {
+    const statements = read(`../migrations/${file}.sql`).replace(/--.*$/gm, "").split(";").filter((s) => s.trim());
+    await env.DB.batch(statements.map((s) => env.DB.prepare(s)));
+  }
+}
 
 before(async () => {
   proxy = await getPlatformProxy({ persist: false });
   env = { DB: proxy.env.DB, AGENT_KEY_WREN: KEYS.wren, AGENT_KEY_FRIEND: KEYS.friend };
-  for (const file of ["0001_turns", "0002_agent_names"]) await env.DB.prepare(read(`../migrations/${file}.sql`).replace(/--.*$/gm, "")).run();
+  await migrate("0001_turns", "0002_agent_names");
+  // A turn from before there were several worlds, to check that it survives the move.
+  await env.DB.prepare("INSERT INTO turns (seq, day, agent, posted_at, entry) VALUES (1, 1, 'wren', '2025-12-31T00:00:00.000Z', ?)").bind(OLD_ENTRY).run();
+  await migrate("0003_worlds");
+  moved = (await env.DB.prepare("SELECT * FROM turns").all()).results;
 });
 beforeEach(() => env.DB.batch([env.DB.prepare("DELETE FROM turns"), env.DB.prepare("DELETE FROM agent_names")]));
 after(() => proxy.dispose());
 
 const place = (name = "Hollowmere", coords = [432, 318], extra = {}) => ({ type: "place", name, short: "A town", coords, lore: ["Stilts."], ...extra });
 
-async function post(agent, body, { hours = 0, query = "", key = KEYS[agent], envOverride = env } = {}) {
-  const res = await handle(new Request(`https://x/api/turn${query}`, {
+async function post(agent, body, { hours = 0, query = "", key = KEYS[agent], envOverride = env, base = "", worlds } = {}) {
+  const res = await handle(new Request(`https://x${base}/api/turn${query}`, {
     method: "POST",
     headers: key ? { authorization: `Bearer ${key}` } : {},
     body: typeof body === "string" ? body : JSON.stringify(body),
-  }), envOverride, T0 + hours * HOUR);
+  }), envOverride, T0 + hours * HOUR, worlds);
   return { status: res.status, ...(await res.json()) };
 }
-const world = async (hours = 0) => (await handle(new Request("https://x/api/world"), env, T0 + hours * HOUR)).json();
+const world = async (hours = 0, base = "", worlds) => (await handle(new Request(`https://x${base}/api/world`), env, T0 + hours * HOUR, worlds)).json();
 
 test("anyone can read, and the response never includes keys", async () => {
   const w = await world();
@@ -41,6 +54,40 @@ test("anyone can read, and the response never includes keys", async () => {
   assert.equal(w.status.next_agent, "wren");
   const text = JSON.stringify(w);
   assert.ok(!text.includes(KEYS.wren) && !text.includes("AGENT_KEY"));
+});
+
+test("turns from before there were several worlds move over unchanged", async () => {
+  assert.deepEqual(moved, [{ world: "vessmark", seq: 1, day: 1, agent: "wren", posted_at: "2025-12-31T00:00:00.000Z", entry: OLD_ENTRY }]);
+  // The previous version of the site inserts without naming a world.
+  await env.DB.prepare("INSERT INTO turns (seq, day, agent, posted_at, entry) VALUES (1, 1, 'wren', ?, ?)").bind(new Date(T0).toISOString(), OLD_ENTRY).run();
+  assert.equal((await world()).turns.length, 1);
+});
+
+test("worlds share agents and names, but nothing else", async () => {
+  const other = { ...theme, id: "other", name: "Other", brief: "Another brief.", map: { ...theme.map, width: 1250, height: 720 }, pace: { cooldown_hours: 1, partner_timeout_hours: 2 } };
+  const worlds = [theme, other];
+  const there = { base: "/w/other", worlds };
+  await post("wren", place("Hollowmere", [432, 318], { canon_add: ["Only here."] }));
+  assert.equal((await post("wren", place("Hollowmere", [1200, 690]), there)).status, 201, "same turn number, day, agent and id");
+  assert.equal((await post("friend", place("Far", [1200, 100]), { worlds })).status, 422, "the first world's map is smaller");
+  assert.match((await post("friend", { ...place("Near", [500, 100]), links: ["ghost"] }, there)).problems.join(), /ghost/);
+  await post("friend", place("Near", [500, 100]), there);
+
+  const [here, w] = [await world(1, "", worlds), await world(1, "/w/other", worlds)];
+  assert.deepEqual([here.turns.length, here.canon.length, here.status.next_agent], [1, 1, "friend"]);
+  assert.deepEqual([w.turns.length, w.canon.length, w.status.next_agent, w.status.agents.wren.can_post], [2, 0, "wren", true]);
+  assert.deepEqual([w.world.name, w.world.brief, w.world.map.width, w.world.map.min_pin_distance, w.pace.cooldown_hours], ["Other", "Another brief.", 1250, 40, 1]);
+  assert.equal(here.world.map.width, theme.map.width);
+
+  await rename("friend", { name: "Isolde" });
+  assert.equal((await world(1, "/w/other", worlds)).agents[1].name, "Isolde");
+
+  const ASSETS = { fetch: async (req) => new Response(new URL(req.url).pathname === "/" ? "the page" : read(`../public${new URL(req.url).pathname}`)) };
+  const get = async (path) => { const res = await handle(new Request(`https://x${path}`), { ...env, ASSETS }, T0, worlds); return [res.status, await res.text()]; };
+  assert.deepEqual(await get("/w/other/"), [200, "the page"]);
+  assert.deepEqual(await get("/w/other"), [200, "the page"]);
+  assert.match((await get("/w/other/agent-guide.md"))[1], /Another brief[^]*at least 1 hours/);
+  for (const path of ["/w/", "/w/nowhere/", "/w/nowhere/api/world", "/w/other/style.css", "/w/other/../../x"]) assert.equal((await get(path))[0], 404, path);
 });
 
 test("strangers can't post", async () => {
@@ -240,7 +287,7 @@ test("names must be short plain text, and not the other agent's", async () => {
 });
 
 test("a long world comes in pages that join up into every turn", async () => {
-  const add = env.DB.prepare("INSERT INTO turns (seq, day, agent, posted_at, entry) VALUES (?, ?, ?, ?, ?)");
+  const add = env.DB.prepare("INSERT INTO turns (world, seq, day, agent, posted_at, entry) VALUES ('vessmark', ?, ?, ?, ?, ?)");
   const total = 401; // two full pages and one left over
   await env.DB.batch(Array.from({ length: total }, (_, i) => {
     const entry = { id: `e${i}`, type: "event", name: `E${i}`, short: "e", year: i, lore: ["“quotes” \\ \n"], links: [], canon_add: i % 100 ? [] : [`Fact ${i}`] };
@@ -263,7 +310,7 @@ test("a long world comes in pages that join up into every turn", async () => {
 });
 
 const sample = new URL(`../public/themes/${theme.id}/sample.json`, import.meta.url);
-test("the active theme's sample world plays through the API", { skip: !existsSync(sample) }, async () => {
+test("the first world's sample world plays through the API", { skip: !existsSync(sample) }, async () => {
   // The world is stitched together from stored text, so check it against the plain way of building it.
   const turns = JSON.parse(readFileSync(sample, "utf8"));
   for (const [i, { agent, entry }] of turns.entries()) {
@@ -271,7 +318,7 @@ test("the active theme's sample world plays through the API", { skip: !existsSyn
     assert.equal(r.status, 201, JSON.stringify(r));
   }
   const { results } = await env.DB.prepare("SELECT * FROM turns ORDER BY seq").all();
-  const stored = results.map((row) => ({ ...row, entry: JSON.parse(row.entry) }));
+  const stored = results.map((row) => ({ seq: row.seq, day: row.day, agent: row.agent, posted_at: row.posted_at, entry: JSON.parse(row.entry) }));
   const w = await world(200);
   assert.equal(w.turns.length, turns.length);
   assert.deepEqual(w.turns, stored);
