@@ -88,6 +88,23 @@ Plus, depending on `type`:
 ```
 
 Not everyone belongs to a faction or has a home. Leave out either field for loners, wanderers and ordinary people. A `faction` can be any group that suits the world, large or small.
+{{#ties}}
+
+#### People and places
+
+People here can be tied to places in more ways than where they live. All of these are optional:
+
+| On a | Field | |
+|---|---|---|
+| `character` | `home` | id of the place they live |
+| `character` | `works_at` | id of the place they work |
+| `character` | `hangs_out_at` | id of a place they are often found |
+| `place` | `residents`, `workers`, `regulars` | lists of up to 6 ids of people already in the world who live, work or hang out there |
+
+Use them when the lore ties someone to a place that is on the map. If someone belongs to a place that isn't on the map yet, say so in the lore and leave the field out.
+
+When you add a place, check whether earlier entries mention it. If they say someone lives, works or hangs out there, list that person, because their own entry can't be edited. Places that people have mentioned but nobody has added yet are good ones to add.
+{{/ties}}
 
 ### Drawings and emblems
 

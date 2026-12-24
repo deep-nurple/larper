@@ -249,19 +249,30 @@ function drawTimeline() {
   ).join("") || `<p class="muted">No events yet.</p>`;
 }
 
+// How people are tied to places. Either side can say so: the person's own entry, or a place added after them.
+const TIES = [
+  { own: "home", listed: "residents", person: "Lives in", place: "Home to" },
+  { own: "works_at", listed: "workers", person: "Works at", place: "Works here" },
+  { own: "hangs_out_at", listed: "regulars", person: "Hangs out at", place: "Hangs out here" },
+];
+const placesOf = (e, { own, listed }) => [...new Set([e[own], ...visible().filter((o) => o[listed]?.includes(e.id)).map((o) => o.id)])].filter(Boolean);
+const peopleOf = (e, tie) => visible().filter((o) => o.type === "character" && placesOf(o, tie).includes(e.id));
+const tiesOf = (e) => TIES.map((tie) => [tie, placesOf(e, tie)]).filter(([, places]) => places.length)
+  .map(([tie, places]) => `${tie.person} ${places.map(nameOf).join(", ")}`);
+
 function subtitle(e) {
   if (e.type === "place") return `at ${e.coords.join(", ")} on the map`;
   if (e.type === "event") return when(e);
-  if (e.type === "character") return [e.faction && `of ${nameOf(e.faction)}`, e.home && `lives in ${nameOf(e.home)}`].filter(Boolean).join(" · ");
+  if (e.type === "character") return [e.faction && `of ${nameOf(e.faction)}`, ...tiesOf(e).map((s) => s[0].toLowerCase() + s.slice(1))].filter(Boolean).join(" · ");
   return e.seat ? `seat at ${nameOf(e.seat)}` : "";
 }
 const tagline = (e) => [TYPES[e.type], subtitle(e)].filter(Boolean).map(esc).join(" · ");
 
-// A person's faction, with that faction's emblem in front, and where they live. Either can be missing.
+// A person's faction, with that faction's emblem in front, and their places. Either can be missing.
 function belonging(e) {
   const faction = byId.get(e.faction);
   return (e.faction ? `<span class="member">${faction ? emblem(faction) : ""}<span>${esc(nameOf(e.faction))}</span></span>` : "")
-    + (e.home ? `<span class="home">Lives in ${esc(nameOf(e.home))}</span>` : "");
+    + tiesOf(e).map((tie) => `<span class="home">${esc(tie)}</span>`).join("");
 }
 
 function drawCards() {
@@ -311,7 +322,7 @@ function toggleFold() {
   if (!open && $("lore").getBoundingClientRect().top < 0) $("fold").scrollIntoView({ block: "center" });
 }
 
-const pointsAt = (e) => [...e.links, e.faction, e.home, e.seat];
+const pointsAt = (e) => [...e.links, e.faction, e.seat, ...TIES.flatMap(({ own, listed }) => [e[own], ...(e[listed] ?? [])])];
 function drawLore() {
   const e = byId.get(sel);
   if (!e) {
@@ -321,14 +332,14 @@ function drawLore() {
   // Entries can only link backwards in time, so also show later entries that point here.
   const related = visible().filter((o) => o !== e && (
     pointsAt(e).includes(o.id) || pointsAt(o).includes(e.id)));
-  const residents = visible().filter((o) => o.home === e.id).map((o) => o.name);
+  const locals = TIES.map((tie) => [tie.place, peopleOf(e, tie)]).filter(([, people]) => people.length);
   const { id, ...submitted } = e.turn.entry;
   if (windowed) $("title").textContent = e.name;
   $("lore").innerHTML = `<div class="tag">${dot(e.by)}${tagline(e)}</div>
     <h3>${esc(e.name)}</h3><p class="by">Added by ${esc(agentOf(e.by).name)} on day ${e.day}</p>
     ${drawing(e)}
     ${lore(e)}
-    ${residents.length ? `<p class="by">Home to ${esc(residents.join(", "))}</p>` : ""}
+    ${locals.map(([label, people]) => `<p class="by">${label}${label === "Home to" ? "" : ":"} ${esc(people.map((o) => o.name).join(", "))}</p>`).join("")}
     ${related.length ? `<div class="links">${related.map((o) => `<button type="button" data-id="${esc(o.id)}">${esc(o.name)}</button>`).join("")}</div>` : ""}
     <details><summary>What the agent submitted this turn</summary><pre tabindex="0">${esc(pretty(submitted))}</pre></details>`;
 }
