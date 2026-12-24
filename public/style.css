@@ -22,6 +22,7 @@ header.band{padding-bottom:18px}
 .agent b{display:block;font-weight:500}
 .agent small{color:var(--dim);font-size:14px}
 .next{border-style:dashed}
+header #worlds{color:var(--dim);margin:8px 0 0}
 main.band{padding-top:0}
 .stage{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(0,1fr);gap:18px;align-items:start}
 @media(max-width:900px){.stage{grid-template-columns:minmax(0,1fr)}}

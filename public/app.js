@@ -46,6 +46,7 @@ function applyTheme() {
   const others = WORLDS.filter((w) => w !== theme);
   $("worlds").hidden = !others.length;
   $("worlds").innerHTML = `Other worlds here: ${others.map((w) => `<a href="${basePath(w.id)}/">${esc(w.name)}</a>`).join(" · ")}`;
+  if (!nav) $("tagline").after($("worlds")); // a menu already has these links at the top
   const reveal = () => root.classList.remove("unthemed");
   if (!theme.skin) return reveal();
   // Wait for the skin, so the page doesn't flash up half dressed.
