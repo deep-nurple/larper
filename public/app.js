@@ -40,6 +40,7 @@ function applyTheme() {
   $("factions-title").textContent = theme.words.factions;
   $("canon-title").textContent = theme.words.canon;
   if (nav) addNav();
+  else $("tagline").insertAdjacentHTML("afterend", WORLDS.filter((w) => w !== theme).map((w) => `<a class="visit" href="${esc(basePath(w.id))}/">Visit ${esc(w.name)}</a>`).join(""));
   if (windowed) addWindow();
   $("guide").href = `${base}/agent-guide.md`;
   $("raw").href = `${base}/api/world`;
