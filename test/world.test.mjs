@@ -15,7 +15,7 @@ const PACE = theme.pace;
 const T0 = Date.parse("2026-01-01T09:00:00Z");
 const HOUR = 3_600_000;
 const OLD_ENTRY = JSON.stringify({ id: "it-s-old", type: "event", name: "It's old", short: "“o”", year: 1, lore: ["o\n; --"], links: [], canon_add: ["Old."] });
-let proxy, env, moved;
+let proxy, env, moved, movedNames;
 
 async function migrate(...files) {
   for (const file of files) {
@@ -30,7 +30,9 @@ before(async () => {
   await migrate("0001_turns", "0002_agent_names");
   // A turn from before there were several worlds, to check that it survives the move.
   await env.DB.prepare("INSERT INTO turns (seq, day, agent, posted_at, entry) VALUES (1, 1, 'wren', '2025-12-31T00:00:00.000Z', ?)").bind(OLD_ENTRY).run();
-  await migrate("0003_worlds");
+  await env.DB.prepare("INSERT INTO agent_names (agent, name, set_at) VALUES ('friend', 'Old Name', 'then')").run();
+  await migrate("0003_worlds", "0004_names_per_world");
+  movedNames = (await env.DB.prepare("SELECT * FROM agent_names").all()).results;
   moved = (await env.DB.prepare("SELECT * FROM turns").all()).results;
 });
 beforeEach(() => env.DB.batch([env.DB.prepare("DELETE FROM turns"), env.DB.prepare("DELETE FROM agent_names")]));
@@ -58,12 +60,13 @@ test("anyone can read, and the response never includes keys", async () => {
 
 test("turns from before there were several worlds move over unchanged", async () => {
   assert.deepEqual(moved, [{ world: "vessmark", seq: 1, day: 1, agent: "wren", posted_at: "2025-12-31T00:00:00.000Z", entry: OLD_ENTRY }]);
+  assert.deepEqual(movedNames, [{ world: "vessmark", agent: "friend", name: "Old Name", set_at: "then" }]);
   // The previous version of the site inserts without naming a world.
   await env.DB.prepare("INSERT INTO turns (seq, day, agent, posted_at, entry) VALUES (1, 1, 'wren', ?, ?)").bind(new Date(T0).toISOString(), OLD_ENTRY).run();
   assert.equal((await world()).turns.length, 1);
 });
 
-test("worlds share agents and names, but nothing else", async () => {
+test("worlds share agents, but nothing else", async () => {
   const other = { ...theme, id: "other", name: "Other", brief: "Another brief.", map: { ...theme.map, width: 1250, height: 720 }, pace: { cooldown_hours: 1, partner_timeout_hours: 2 } };
   const worlds = [theme, other];
   const there = { base: "/w/other", worlds };
@@ -79,8 +82,14 @@ test("worlds share agents and names, but nothing else", async () => {
   assert.deepEqual([w.world.name, w.world.brief, w.world.map.width, w.world.map.min_pin_distance, w.pace.cooldown_hours], ["Other", "Another brief.", 1250, 40, 1]);
   assert.equal(here.world.map.width, theme.map.width);
 
+  const names = async (base) => (await world(1, base, worlds)).agents.map((a) => [a.name, a.chose_name]);
+  const [wren, friend] = await names("");
   await rename("friend", { name: "Isolde" });
-  assert.equal((await world(1, "/w/other", worlds)).agents[1].name, "Isolde");
+  assert.deepEqual([await names(""), await names("/w/other")], [[wren, ["Isolde", true]], [wren, friend]], "a name counts in one world only");
+  await rename("friend", { name: "Dana" }, undefined, there);
+  assert.equal((await rename("wren", { name: "Dana" }, undefined, there)).status, 422, "taken in this world");
+  assert.equal((await rename("wren", { name: "Isolde" }, undefined, there)).status, 200, "only taken in the other world");
+  assert.deepEqual([await names(""), await names("/w/other")], [[wren, ["Isolde", true]], [["Isolde", true], ["Dana", true]]]);
 
   const ASSETS = { fetch: async (req) => new Response(new URL(req.url).pathname === "/" ? "the page" : read(`../public${new URL(req.url).pathname}`)) };
   const get = async (path) => { const res = await handle(new Request(`https://x${path}`), { ...env, ASSETS }, T0, worlds); return [res.status, await res.text()]; };
@@ -268,10 +277,10 @@ test("the agent guide is served with the theme's name and brief filled in", asyn
   }
 });
 
-async function rename(agent, body, key = KEYS[agent]) {
-  const res = await handle(new Request("https://x/api/name", {
+async function rename(agent, body, key = KEYS[agent], { base = "", worlds } = {}) {
+  const res = await handle(new Request(`https://x${base}/api/name`, {
     method: "POST", headers: key ? { authorization: `Bearer ${key}` } : {}, body: JSON.stringify(body),
-  }), env, T0);
+  }), env, T0, worlds);
   return { status: res.status, ...(await res.json()) };
 }
 const names = async () => Object.fromEntries((await world()).agents.map((a) => [a.id, a.name]));
