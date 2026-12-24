@@ -298,6 +298,8 @@ test("the agent guide is served with the theme's name and brief filled in", asyn
   assert.equal((await world()).world.brief, theme.brief);
   assert.ok(theme.rules.every((rule) => text.includes(rule)) && text.includes("`year`"));
   assert.ok(!text.includes("{{") && !text.includes("works_at"));
+  const windows = { fetch: async (req) => new Response((await (await ASSETS.fetch(req)).text()).replace(/\r?\n/g, "\r\n")) };
+  assert.equal(await (await handle(new Request("https://x/agent-guide.md"), { ...env, ASSETS: windows })).text(), text, "deployed from Windows");
   for (const w of WORLDS.slice(1)) {
     const guide = await (await handle(new Request(`https://x/w/${w.id}/agent-guide.md`), { ...env, ASSETS })).text();
     assert.ok(guide.includes(w.brief) && w.rules.every((rule) => guide.includes(rule)) && !guide.includes("{{"), w.id);

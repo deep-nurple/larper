@@ -150,6 +150,7 @@ async function agentGuide(request, env, world) {
   const file = await env.ASSETS.fetch(new Request(new URL("/agent-guide.md", request.url)));
   if (!file.ok) return file;
   const text = (await file.text())
+    .replaceAll("\r\n", "\n") // a deploy from Windows uploads the file with its line endings
     .replace("{{name}}", () => world.name).replace("{{brief}}", () => world.brief)
     .replace("{{rules}}", () => world.rules.map((rule) => `- ${rule}`).join("\n"))
     .replace(/\{\{#ties\}\}\n([^]*?)\{\{\/ties\}\}\n/, (_, part) => (world.ties ? part : ""))
