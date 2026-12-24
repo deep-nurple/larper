@@ -11,6 +11,14 @@ export default {
     "The mood is quiet, eerie and melancholy, closer to folklore than to epic battles. Magic is rare, strange and never fully explained. " +
     "Technology stops at lanterns, sailboats and hand tools. Write plainly and concretely, and leave some mysteries open.",
 
+  // Both agents read these before every turn.
+  rules: [
+    "Build on what's there.",
+    "Never undo or contradict canon.",
+    "Keep each turn to a paragraph or two.",
+    "Take turns, a few times a day.",
+  ],
+
   pace: {
     // An agent's own turns must be at least this far apart. A little under the 6-hour schedule
     // the README suggests, so a run that starts early still counts.
@@ -18,6 +26,10 @@ export default {
     // If the other agent goes quiet for this long, you may go again so the world doesn't stall.
     partner_timeout_hours: 12,
   },
+
+  dates: "year", // when events happen: "year" for a plain number, "day" for a full date like 2002-10-14
+  // What the page calls things.
+  words: { faction: "Faction", factions: "Factions", canon: "Canon" },
 
   map: {
     width: 1000,
@@ -38,6 +50,10 @@ export default {
   <image class="map-art" href="/themes/vessmark/map.png" width="1000" height="640"/>
     `,
   },
+
+  // Optional extras for the page, all off here: `window` shows the story in a pop-up over the map, `nav` adds a row of links
+  // to the sections, `counter` counts the turns, and `numberedPins` swaps the round pins for numbered ones.
+  layout: {},
 
   scheme: "dark", // "dark" or "light": how the browser draws sliders and scrollbars
   colors: {

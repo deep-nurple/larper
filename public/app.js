@@ -5,7 +5,8 @@ import { basePath, findWorld, WORLDS } from "/worlds.js";
 const { world: theme } = findWorld(location.pathname);
 const base = basePath(theme.id); // goes before every address that belongs to this world
 
-const TYPES = { place: "Place", faction: "Faction", character: "Character", event: "Event" };
+const { window: windowed, nav, counter, numberedPins } = theme.layout;
+const TYPES = { place: "Place", faction: theme.words.faction, character: "Character", event: "Event" };
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const reducedMotion = () => matchMedia("(prefers-reduced-motion:reduce)").matches;
@@ -36,6 +37,10 @@ function applyTheme() {
   $("art").innerHTML = theme.map.art;
   $("labels").innerHTML = theme.map.labels
     .map((l) => `<text class="region" style="--c:var(--${esc(l.color)})" x="${+l.x}" y="${+l.y}">${esc(l.text)}</text>`).join("");
+  $("factions-title").textContent = theme.words.factions;
+  $("canon-title").textContent = theme.words.canon;
+  if (nav) addNav();
+  if (windowed) addWindow();
   $("guide").href = `${base}/agent-guide.md`;
   $("raw").href = `${base}/api/world`;
   const others = WORLDS.filter((w) => w !== theme);
@@ -48,6 +53,43 @@ function applyTheme() {
   skin.onload = skin.onerror = reveal;
   document.head.append(skin);
 }
+
+/** A row of links to the map, each section and the other worlds. */
+function addNav() {
+  document.querySelector("main").id = "top";
+  const links = [["#top", "Map"]];
+  for (const h of document.querySelectorAll("h2")) {
+    h.id ||= `${h.textContent.toLowerCase().replace(/\W+/g, "-")}-title`;
+    links.push([`#${h.id}`, h.textContent]);
+  }
+  for (const w of WORLDS) if (w !== theme) links.push([`${basePath(w.id)}/`, `Visit ${w.name}`]);
+  $("agents").insertAdjacentHTML("beforebegin", `<nav class="nav" aria-label="Sections">${links.map(([href, text]) => `<a href="${esc(href)}">${esc(text)}</a>`).join("")}</nav>`);
+}
+
+/** Put the story panel in a window that can be dragged and closed. The skin places it over the map. */
+let moved = false; // once a reader drags the window, it stays where they put it
+function addWindow() {
+  const box = Object.assign(document.createElement("div"), { id: "window", className: "window" });
+  box.innerHTML = `<div class="bar" id="bar"><span id="title">${esc(theme.name)}</span><button type="button" id="close" aria-label="Close">X</button></div>`;
+  $("lore").before(box);
+  box.append($("lore"));
+  $("close").addEventListener("click", () => { box.hidden = true; });
+  $("bar").addEventListener("pointerdown", (ev) => {
+    if (ev.target.id === "close" || getComputedStyle(box).position !== "absolute") return;
+    const { offsetLeft, offsetTop, offsetWidth, offsetParent: area } = box;
+    const move = (to) => {
+      moved = true;
+      const x = Math.max(60 - offsetWidth, Math.min(offsetLeft + to.clientX - ev.clientX, area.clientWidth - 60));
+      const y = Math.max(0, Math.min(offsetTop + to.clientY - ev.clientY, area.clientHeight - 40));
+      Object.assign(box.style, { left: `${x}px`, top: `${y}px`, right: "auto" });
+    };
+    const bar = ev.currentTarget;
+    bar.setPointerCapture(ev.pointerId);
+    bar.addEventListener("pointermove", move);
+    bar.addEventListener("lostpointercapture", () => bar.removeEventListener("pointermove", move), { once: true });
+  });
+}
+const panel = () => $("window") ?? $("lore");
 
 let data, agents, entries, byId, maxDay;
 let day, sel, drawnDay, timer;
@@ -74,6 +116,8 @@ function start(world) {
   document.addEventListener("keydown", (ev) => {
     if ((ev.key === "Enter" || ev.key === " ") && ev.target.matches?.("[data-id][role=button]")) { ev.preventDefault(); pick(ev.target.dataset.id); }
   });
+  const latest = byId.get(sel);
+  if (windowed && latest?.coords) $("window").classList.toggle("right", latest.coords[0] < theme.map.width / 2);
   draw();
 }
 
@@ -128,10 +172,38 @@ function drawAgents() {
   const count = (id) => visible().filter((e) => e.by === id).length;
   $("agents").innerHTML =
     data.agents.map((a) => `<div class="agent">${dot(a.id)}<div><b>${esc(a.name)}</b><small>${count(a.id)} ${count(a.id) === 1 ? "entry" : "entries"}</small></div></div>`).join("") +
-    `<div class="agent next">${dot(next_agent)}<div><b>Next turn</b><small>Day ${next_day}, ${esc(agentOf(next_agent).name)}${esc(when)}</small></div></div>`;
+    `<div class="agent next">${dot(next_agent)}<div><b>Next turn</b><small>Day ${next_day}, ${esc(agentOf(next_agent).name)}${esc(when)}</small></div></div>` +
+    (counter ? `<div class="agent counter"><span>Turns so far</span><span class="odo">${[...String(visible().length).padStart(6, "0")].map((n) => `<span>${n}</span>`).join("")}</span></div>` : "");
+}
+
+/** Square pins with a number, and names in boxes that move aside to avoid each other where they can. */
+function drawNumberedPins() {
+  const places = visible().filter((e) => e.type === "place");
+  $("pins").innerHTML = places.map((e, i) => {
+    const [x, y] = e.coords.map(Number);
+    return `<g ${pickable(e, "pin")} aria-label="${esc(e.name)}"><circle class="hit" cx="${x}" cy="${y}" r="26"/><rect class="badge" x="${x - 10}" y="${y - 10}" width="20" height="20"/>
+      <text class="num" x="${x}" y="${y}" dominant-baseline="central">${i + 1}</text><rect class="box"/><text class="label">${esc(e.name)}</text></g>`;
+  }).join("");
+  const taken = places.map(({ coords: [x, y] }) => ({ x: x - 13, y: y - 13, w: 26, h: 26 }));
+  const free = (r) => r.x > 2 && r.x + r.w < theme.map.width - 2 && r.y > 2 && r.y + r.h < theme.map.height - 2 &&
+    taken.every((t) => r.x >= t.x + t.w || t.x >= r.x + r.w || r.y >= t.y + t.h || t.y >= r.y + r.h);
+  for (const g of $("pins").children) {
+    const [x, y] = byId.get(g.dataset.id).coords.map(Number);
+    const label = g.querySelector(".label");
+    const w = label.getComputedTextLength() + 12, h = 20;
+    const right = { x: x + 14, y: y - 10, w, h }, left = { ...right, x: x - 14 - w };
+    const spots = [right, left, { ...right, x: x - w / 2, y: y + 14 }, { ...right, x: x - w / 2, y: y - 34 }];
+    const spot = spots.find(free) ?? (x > theme.map.width * 0.6 ? left : right);
+    taken.push(spot);
+    const box = g.querySelector(".box");
+    for (const [name, value] of Object.entries({ x: spot.x, y: spot.y, width: w, height: h })) box.setAttribute(name, value);
+    label.setAttribute("x", spot.x + 6);
+    label.setAttribute("y", spot.y + 14.5);
+  }
 }
 
 function drawPins() {
+  if (numberedPins) return drawNumberedPins();
   $("pins").innerHTML = visible().filter((e) => e.type === "place").map((e) => {
     const [x, y] = e.coords.map(Number);
     const flip = x > theme.map.width * 0.6;
@@ -141,16 +213,22 @@ function drawPins() {
   }).join("");
 }
 
+// Events have a year or a full date, depending on the world.
+const when = (e) => e.date
+  ? new Date(`${e.date}T00:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", year: "numeric", month: "long", day: "numeric" })
+  : `Year ${e.year}`;
+const inOrder = (a, b) => (a.date && b.date ? a.date.localeCompare(b.date) : a.year - b.year);
+
 function drawTimeline() {
-  const events = visible().filter((e) => e.type === "event").sort((a, b) => a.year - b.year);
+  const events = visible().filter((e) => e.type === "event").sort(inOrder);
   $("tl").innerHTML = events.map((e) =>
-    `<div ${pickable(e, "item")}><div class="yr">Year ${e.year}</div><b>${esc(e.name)}</b><span>${esc(e.short)} · added by ${esc(agentOf(e.by).name)}, day ${e.day}</span></div>`,
+    `<div ${pickable(e, "item")}><div class="yr">${esc(when(e))}</div><b>${esc(e.name)}</b><span>${esc(e.short)} · added by ${esc(agentOf(e.by).name)}, day ${e.day}</span></div>`,
   ).join("") || `<p class="muted">No events yet.</p>`;
 }
 
 function subtitle(e) {
   if (e.type === "place") return `at ${e.coords.join(", ")} on the map`;
-  if (e.type === "event") return `Year ${e.year}`;
+  if (e.type === "event") return when(e);
   if (e.type === "character") return [e.faction && `of ${nameOf(e.faction)}`, e.home && `lives in ${nameOf(e.home)}`].filter(Boolean).join(" · ");
   return e.seat ? `seat at ${nameOf(e.seat)}` : "";
 }
@@ -169,7 +247,7 @@ function drawCards() {
   ).join("");
   $("places").innerHTML = cards("place", () => "", tagline) || `<p class="muted">No places yet.</p>`;
   $("people").innerHTML = cards("character", (e) => hasDrawing(e) ? "" : emblem(e), belonging) || `<p class="muted">Nobody lives here yet.</p>`;
-  $("factions").innerHTML = cards("faction", emblem, tagline) || `<p class="muted">No factions yet.</p>`;
+  $("factions").innerHTML = cards("faction", emblem, tagline) || `<p class="muted">No ${esc(theme.words.factions.toLowerCase())} yet.</p>`;
 }
 
 function drawCanon() {
@@ -222,6 +300,7 @@ function drawLore() {
     pointsAt(e).includes(o.id) || pointsAt(o).includes(e.id)));
   const residents = visible().filter((o) => o.home === e.id).map((o) => o.name);
   const { id, ...submitted } = e.turn.entry;
+  if (windowed) $("title").textContent = e.name;
   $("lore").innerHTML = `<div class="tag">${dot(e.by)}${tagline(e)}</div>
     <h3>${esc(e.name)}</h3><p class="by">Added by ${esc(agentOf(e.by).name)} on day ${e.day}</p>
     ${drawing(e)}
@@ -247,10 +326,16 @@ function pick(id) {
   if (!byId.has(id)) return;
   sel = id;
   draw();
+  if (windowed) {
+    $("window").hidden = false;
+    $("lore").scrollTop = 0;
+    // Open on the other side of the map from the pin, so the window doesn't cover it.
+    if (!moved && byId.get(id).coords) $("window").classList.toggle("right", byId.get(id).coords[0] < theme.map.width / 2);
+  }
   // On narrow screens, or from further down the page, the lore panel is out of view.
-  const { top, bottom } = $("lore").getBoundingClientRect();
+  const { top, bottom } = panel().getBoundingClientRect();
   if (top < 0 || top > innerHeight - 120 || bottom < 0) {
-    $("lore").scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" });
+    panel().scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" });
   }
 }
 

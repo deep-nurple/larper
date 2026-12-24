@@ -52,21 +52,30 @@ const FIELDS = {
   place: ["coords", "drawing"],
   faction: ["seat", "emblem"],
   character: ["faction", "home", "drawing"],
-  event: ["year", "drawing"],
+  event: ["drawing"], // and when it happened: see below
 };
+// The field that says when an event happened, for each kind of `dates` a world can have.
+const WHEN = { year: "year", day: "date" };
+
+/** Whether this is a real date written as YYYY-MM-DD. */
+function isDate(value) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const at = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(at.getTime()) && at.toISOString().startsWith(value);
+}
 
 /**
- * Check a submitted entry against the world so far. `map` gives the size of its map.
+ * Check a submitted entry against the world so far. `rules` is the world's theme: its map size and kind of dates.
  * Returns { errors } listing every problem at once, or { entry } ready to store.
  */
-export function validateEntry(body, turns, map) {
+export function validateEntry(body, turns, { map, dates }) {
   if (!body || typeof body !== "object" || Array.isArray(body)) return { errors: ["The body must be a JSON object."] };
   const { type } = body;
   if (!Object.hasOwn(FIELDS, type)) return { errors: [`type must be one of: ${Object.keys(FIELDS).join(", ")}.`] };
 
   const errors = [];
   const world = new Map(turns.map((t) => [t.entry.id, t.entry]));
-  const allowed = [...COMMON, ...FIELDS[type]];
+  const allowed = [...COMMON, ...(type === "event" ? [WHEN[dates]] : []), ...FIELDS[type]];
   for (const key of Object.keys(body)) {
     if (!allowed.includes(key)) errors.push(`Unknown field "${key}". A ${type} takes: ${allowed.join(", ")}.`);
   }
@@ -114,7 +123,10 @@ export function validateEntry(body, turns, map) {
       entry.coords = c;
     }
   }
-  if (type === "event") {
+  if (type === "event" && dates === "day") {
+    if (!isDate(body.date)) errors.push("date must be a real date, written as YYYY-MM-DD (the in-world date).");
+    entry.date = body.date;
+  } else if (type === "event") {
     if (!Number.isInteger(body.year) || Math.abs(body.year) > 99999) errors.push("year must be a whole number (the in-world year).");
     entry.year = body.year;
   }

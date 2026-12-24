@@ -24,7 +24,7 @@ const sample = JSON.parse(readFileSync(source, "utf8"));
 const DAY = 86_400_000;
 const turns = [];
 for (const { agent, entry: raw } of sample) {
-  const { errors, entry } = validateEntry(raw, turns, theme.map);
+  const { errors, entry } = validateEntry(raw, turns, theme);
   if (errors) throw new Error(`${raw.name}: ${errors.join(" ")}`);
   const day = nextDay(turns, agent);
   turns.push({ seq: turns.length + 1, day, agent, entry });

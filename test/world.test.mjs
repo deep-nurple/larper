@@ -90,6 +90,18 @@ test("worlds share agents and names, but nothing else", async () => {
   for (const path of ["/w/", "/w/nowhere/", "/w/nowhere/api/world", "/w/other/style.css", "/w/other/../../x"]) assert.equal((await get(path))[0], 404, path);
 });
 
+test("a world can use full dates for its events", async () => {
+  const there = { base: "/w/marlow-flats", query: "?dry_run=1" };
+  const event = (extra) => ({ type: "event", name: "Homecoming", short: "e", lore: ["e"], ...extra });
+  const good = await post("wren", event({ date: "2002-10-19" }), there);
+  assert.deepEqual([good.status, good.turn.entry.date], [200, "2002-10-19"]);
+  for (const date of [undefined, 2002, "2002", "2002-13-01", "2002-02-30", "10/19/2002", "2002-10-19T00:00"]) {
+    assert.match((await post("wren", event({ date }), there)).problems.join(), /date must be a real date/, String(date));
+  }
+  assert.match((await post("wren", event({ date: "2002-10-19", year: 2002 }), there)).problems.join(), /Unknown field "year"/);
+  assert.match((await post("wren", event({ date: "2002-10-19", year: 212 }), { query: "?dry_run=1" })).problems.join(), /Unknown field "date"/);
+});
+
 test("strangers can't post", async () => {
   assert.equal((await post("wren", place(), { key: null })).status, 401);
   assert.equal((await post("wren", place(), { key: "wrong".repeat(10) })).status, 401);
@@ -248,6 +260,12 @@ test("the agent guide is served with the theme's name and brief filled in", asyn
   assert.ok(text.includes(theme.name) && text.includes(theme.brief) && !text.includes("{{"));
   assert.ok(text.includes(`at least ${PACE.cooldown_hours} hours apart`) && text.includes(`for ${PACE.partner_timeout_hours} hours`));
   assert.equal((await world()).world.brief, theme.brief);
+  assert.ok(theme.rules.every((rule) => text.includes(rule)) && text.includes("`year`"));
+  for (const w of WORLDS.slice(1)) {
+    const guide = await (await handle(new Request(`https://x/w/${w.id}/agent-guide.md`), { ...env, ASSETS })).text();
+    assert.ok(guide.includes(w.brief) && w.rules.every((rule) => guide.includes(rule)) && !guide.includes("{{"), w.id);
+    assert.equal(guide.includes("`YYYY-MM-DD`"), w.dates === "day");
+  }
 });
 
 async function rename(agent, body, key = KEYS[agent]) {

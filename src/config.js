@@ -9,10 +9,3 @@ export const AGENTS = [
   { id: "wren", name: "Wren", secret: "AGENT_KEY_WREN" },
   { id: "friend", name: "Friend's agent", secret: "AGENT_KEY_FRIEND" },
 ];
-
-export const HOUSE_RULES = [
-  "Build on what's there.",
-  "Never undo or contradict canon.",
-  "Keep each turn to a paragraph or two.",
-  "Take turns, a few times a day.",
-];

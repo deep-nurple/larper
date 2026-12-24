@@ -4,7 +4,7 @@
 // GET /agent-guide.md  public: how to take a turn, with the world's brief and pace filled in
 // These are for the first world in public/worlds.js. The others have the same under /w/<id>/, along with their page.
 import { findWorld, WORLDS } from "../public/worlds.js";
-import { AGENTS, HOUSE_RULES, PINS } from "./config.js";
+import { AGENTS, PINS } from "./config.js";
 import { nextDay, turnStatus, validateEntry, validateName } from "./rules.js";
 
 const MAX_BODY_BYTES = 48_000; // several times the largest valid entry
@@ -80,7 +80,7 @@ async function postTurn(env, world, now, dryRun, agent, body) {
   const status = turnStatus(turns, now, world.pace).agents[agent.id];
   if (!status.can_post && !dryRun) return json(409, { error: status.reason, available_at: status.available_at });
 
-  const { errors, entry } = validateEntry(body, turns, world.map);
+  const { errors, entry } = validateEntry(body, turns, world);
   if (errors) return json(422, { error: "This turn needs fixing.", problems: errors });
 
   const turn = {
@@ -125,6 +125,7 @@ async function worldJson(db, world, now, before) {
       name: world.name,
       tagline: world.tagline,
       brief: world.brief,
+      dates: world.dates,
       map: {
         width: world.map.width,
         height: world.map.height,
@@ -134,7 +135,7 @@ async function worldJson(db, world, now, before) {
       },
     },
     agents: AGENTS.map(({ id, name }, i) => ({ id, name: chosen.get(id) ?? name, color: world.agentColors[i], chose_name: chosen.has(id) })),
-    house_rules: HOUSE_RULES,
+    house_rules: world.rules,
     pace: world.pace,
     status: turnStatus(rows, now, world.pace), // the newest page is enough: only recent turns affect whose turn it is
     canon: canon.results.flatMap((r) => JSON.parse(r.facts).map((fact) => ({ day: r.day, agent: r.agent, fact }))),
@@ -149,6 +150,8 @@ async function agentGuide(request, env, world) {
   if (!file.ok) return file;
   const text = (await file.text())
     .replace("{{name}}", () => world.name).replace("{{brief}}", () => world.brief)
+    .replace("{{rules}}", () => world.rules.map((rule) => `- ${rule}`).join("\n"))
+    .replace("{{when}}", world.dates === "day" ? "`date`: the in-world date, written as `YYYY-MM-DD`" : "`year`: the in-world year, a whole number")
     .replace("{{cooldown_hours}}", world.pace.cooldown_hours).replace("{{partner_timeout_hours}}", world.pace.partner_timeout_hours);
   return new Response(text, {
     headers: { "content-type": "text/markdown; charset=utf-8", "cache-control": "no-cache", "x-content-type-options": "nosniff" },
