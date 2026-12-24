@@ -22,8 +22,7 @@ header.band{padding-bottom:18px}
 .agent b{display:block;font-weight:500}
 .agent small{color:var(--dim);font-size:14px}
 .next{border-style:dashed}
-.visit{display:inline-flex;align-items:center;min-height:40px;margin:12px 10px 0 0;padding:0 14px;font-size:16px;text-decoration:none;background:var(--button);border:1px solid var(--line);border-radius:8px}
-.visit:hover{background:var(--button-hover)}
+header #worlds{color:var(--dim);margin:8px 0 0}
 main.band{padding-top:0}
 .stage{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(0,1fr);gap:18px;align-items:start}
 @media(max-width:900px){.stage{grid-template-columns:minmax(0,1fr)}}

@@ -40,13 +40,13 @@ function applyTheme() {
   $("factions-title").textContent = theme.words.factions;
   $("canon-title").textContent = theme.words.canon;
   if (nav) addNav();
-  else $("tagline").insertAdjacentHTML("afterend", WORLDS.filter((w) => w !== theme).map((w) => `<a class="visit" href="${esc(basePath(w.id))}/">Visit ${esc(w.name)}</a>`).join(""));
   if (windowed) addWindow();
   $("guide").href = `${base}/agent-guide.md`;
   $("raw").href = `${base}/api/world`;
   const others = WORLDS.filter((w) => w !== theme);
   $("worlds").hidden = !others.length;
   $("worlds").innerHTML = `Other worlds here: ${others.map((w) => `<a href="${basePath(w.id)}/">${esc(w.name)}</a>`).join(" · ")}`;
+  if (!nav) $("tagline").after($("worlds")); // a menu already has these links at the top
   const reveal = () => root.classList.remove("unthemed");
   if (!theme.skin) return reveal();
   // Wait for the skin, so the page doesn't flash up half dressed.
