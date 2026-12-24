@@ -54,7 +54,7 @@ function applyTheme() {
   document.head.append(skin);
 }
 
-/** A row of links to the map, each section and the other worlds. */
+/** A row of links to the map, each section and the other worlds. With room for it, a section opens in a pop-up instead. */
 function addNav() {
   document.querySelector("main").id = "top";
   const links = [["#top", "Map"]];
@@ -64,6 +64,28 @@ function addNav() {
   }
   for (const w of WORLDS) if (w !== theme) links.push([`${basePath(w.id)}/`, `Visit ${w.name}`]);
   $("agents").insertAdjacentHTML("beforebegin", `<nav class="nav" aria-label="Sections">${links.map(([href, text]) => `<a href="${esc(href)}">${esc(text)}</a>`).join("")}</nav>`);
+
+  const popup = Object.assign(document.createElement("dialog"), { id: "popup", className: "popup" });
+  popup.setAttribute("aria-labelledby", "popup-title");
+  popup.innerHTML = `<div class="bar"><span id="popup-title"></span><button type="button" aria-label="Close">X</button></div><div class="popup-body" id="popup-body"></div>`;
+  document.body.append(popup);
+  // The section itself moves into the pop-up and back, so it stays up to date and nothing exists twice.
+  // A blank of the same height holds its place on the page.
+  const blank = document.createElement("div");
+  document.querySelector(".nav").addEventListener("click", (ev) => {
+    const heading = document.getElementById(ev.target.closest("a")?.hash.slice(1));
+    if (heading?.tagName !== "H2" || !matchMedia("(min-width: 901px)").matches || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
+    ev.preventDefault();
+    const section = heading.parentElement;
+    blank.style.height = `${section.offsetHeight}px`;
+    section.replaceWith(blank);
+    $("popup-body").replaceChildren(section);
+    $("popup-title").textContent = heading.textContent;
+    popup.showModal();
+    $("popup-body").scrollTop = 0;
+  });
+  popup.addEventListener("close", () => blank.replaceWith($("popup-body").firstElementChild));
+  popup.addEventListener("click", (ev) => { if (ev.target === popup || ev.target.closest(".bar button")) popup.close(); }); // the X, or outside it
 }
 
 /** Put the story panel in a window that can be dragged and closed. The skin places it over the map. */
@@ -323,6 +345,7 @@ function draw() {
 }
 
 function pick(id) {
+  $("popup")?.close();
   if (!byId.has(id)) return;
   sel = id;
   draw();
